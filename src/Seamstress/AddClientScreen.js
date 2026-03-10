@@ -1,0 +1,175 @@
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { Colors } from '../constants/Colors';
+import { ClientService } from '../services/ClientService';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+
+const AddClientScreen = ({ navigation, route }) => {
+    const [name, setName] = useState('');
+    const [phone, setPhone] = useState('');
+    const [email, setEmail] = useState('');
+    const [notes, setNotes] = useState('');
+    const [saving, setSaving] = useState(false);
+
+    const handleSave = async () => {
+        if (!name.trim()) {
+            Alert.alert('Error', 'El nombre es obligatorio');
+            return;
+        }
+
+        setSaving(true);
+        try {
+            await ClientService.addClient({
+                name,
+                phone,
+                email,
+                notes
+            });
+            // Notify previous screen to refresh
+            if (route.params?.onGoBack) {
+                route.params.onGoBack();
+            }
+            navigation.goBack();
+        } catch (e) {
+            Alert.alert('Error', 'No se pudo guardar el cliente');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <SafeAreaView style={styles.container}>
+            <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                style={{ flex: 1 }}
+            >
+                <View style={styles.header}>
+                    <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+                        <Ionicons name="arrow-back" size={24} color={Colors.text} />
+                    </TouchableOpacity>
+                    <Text style={styles.headerTitle}>Nuevo Cliente</Text>
+                    <View style={{ width: 24 }} />
+                </View>
+
+                <ScrollView contentContainerStyle={styles.content}>
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.label}>Nombre Completo *</Text>
+                        <TextInput
+                            style={styles.input}
+                            value={name}
+                            onChangeText={setName}
+                            placeholder="Ej. María Pérez"
+                        />
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.label}>Teléfono</Text>
+                        <TextInput
+                            style={styles.input}
+                            value={phone}
+                            onChangeText={setPhone}
+                            placeholder="Ej. 300 123 4567"
+                            keyboardType="phone-pad"
+                        />
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.label}>Email</Text>
+                        <TextInput
+                            style={styles.input}
+                            value={email}
+                            onChangeText={setEmail}
+                            placeholder="Ej. maria@email.com"
+                            keyboardType="email-address"
+                            autoCapitalize="none"
+                        />
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.label}>Notas</Text>
+                        <TextInput
+                            style={[styles.input, styles.textArea]}
+                            value={notes}
+                            onChangeText={setNotes}
+                            placeholder="Preferencias, medidas especiales, etc."
+                            multiline
+                            numberOfLines={4}
+                            textAlignVertical="top"
+                        />
+                    </View>
+
+                    <TouchableOpacity
+                        style={[styles.saveButton, saving && styles.disabledButton]}
+                        onPress={handleSave}
+                        disabled={saving}
+                    >
+                        <Text style={styles.saveButtonText}>{saving ? 'Guardando...' : 'Guardar Cliente'}</Text>
+                    </TouchableOpacity>
+                </ScrollView>
+            </KeyboardAvoidingView>
+        </SafeAreaView>
+    );
+};
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: Colors.background,
+    },
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: 16,
+        backgroundColor: Colors.surface,
+        borderBottomWidth: 1,
+        borderBottomColor: Colors.border,
+    },
+    headerTitle: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        color: Colors.text,
+    },
+    content: {
+        padding: 20,
+    },
+    inputGroup: {
+        marginBottom: 20,
+    },
+    label: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: Colors.text,
+        marginBottom: 8,
+    },
+    input: {
+        backgroundColor: Colors.surface,
+        borderWidth: 1,
+        borderColor: Colors.border,
+        borderRadius: 8,
+        padding: 12,
+        fontSize: 16,
+        color: Colors.text,
+    },
+    textArea: {
+        height: 100,
+    },
+    saveButton: {
+        backgroundColor: Colors.primary,
+        padding: 16,
+        borderRadius: 12,
+        alignItems: 'center',
+        marginTop: 20,
+    },
+    disabledButton: {
+        opacity: 0.7,
+    },
+    saveButtonText: {
+        color: Colors.surface,
+        fontSize: 16,
+        fontWeight: 'bold',
+    },
+});
+
+export default AddClientScreen;
