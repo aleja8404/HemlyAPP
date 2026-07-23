@@ -1,186 +1,207 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Dimensions, TouchableOpacity } from 'react-native';
-import { Platform } from 'react-native';
+import { View, Text, StyleSheet, Dimensions, TouchableOpacity, Platform } from 'react-native';
 import { Colors } from '../../constants/Colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 
-// Conditionally import MapView only for native platforms
-let MapView, Marker;
-try {
-    if (Platform.OS !== 'web') {
-        const maps = require('react-native-maps');
-        MapView = maps.default;
-        Marker = maps.Marker;
-    }
-} catch (error) {
-    console.log('react-native-maps not available, using fallback');
-}
+import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 
 const MapScreen = ({ navigation }) => {
-    const [location, setLocation] = useState(null);
-    const [errorMsg, setErrorMsg] = useState(null);
 
-    // Mock seamstresses near a central point (Bogota approx coords for demo or just delta from user)
-    const [seamstresses, setSeamstresses] = useState([
-        { id: 1, name: 'Modas Elena', lat: 4.6097, lon: -74.0817, rating: 4.8 },
-        { id: 2, name: 'Confecciones Ana', lat: 4.6120, lon: -74.0850, rating: 4.5 },
-        { id: 3, name: 'Sastrería Express', lat: 4.6050, lon: -74.0800, rating: 4.2 },
-    ]);
+    const [region, setRegion] = useState(null);
+    const [seamstresses, setSeamstresses] = useState([]);
 
     useEffect(() => {
-        (async () => {
-            // For web, use default location without requesting permissions
-            if (Platform.OS === 'web') {
-                setLocation({
-                    latitude: 4.6097,
-                    longitude: -74.0817,
-                    latitudeDelta: 0.02,
-                    longitudeDelta: 0.02,
-                });
-                return;
-            }
+        getLocation();
+    }, []);
 
-            let { status } = await Location.requestForegroundPermissionsAsync();
-            if (status !== 'granted') {
-                setErrorMsg('Permission to access location was denied');
-                // Default to Bogota
-                setLocation({
-                    latitude: 4.6097,
-                    longitude: -74.0817,
-                    latitudeDelta: 0.0922,
-                    longitudeDelta: 0.0421,
-                });
-                return;
-            }
+    const getLocation = async () => {
 
-            let location = await Location.getCurrentPositionAsync({});
-            setLocation({
-                latitude: location.coords.latitude,
-                longitude: location.coords.longitude,
+        if (Platform.OS === 'web') {
+            setRegion({
+                latitude: 4.6097,
+                longitude: -74.0817,
                 latitudeDelta: 0.02,
                 longitudeDelta: 0.02,
             });
 
-            // Generate mock pins around user
             setSeamstresses([
-                { id: 1, name: 'Modas Elena', lat: location.coords.latitude + 0.002, lon: location.coords.longitude + 0.002, rating: 4.8 },
-                { id: 2, name: 'Confecciones Ana', lat: location.coords.latitude - 0.003, lon: location.coords.longitude - 0.001, rating: 4.5 },
-                { id: 3, name: 'Sastrería Express', lat: location.coords.latitude + 0.001, lon: location.coords.longitude - 0.003, rating: 4.2 },
+                { id: 1, name: 'Modas Elena', lat: 4.6097, lon: -74.0817, rating: 4.8 },
+                { id: 2, name: 'Confecciones Ana', lat: 4.6120, lon: -74.0850, rating: 4.5 },
+                { id: 3, name: 'Sastrería Express', lat: 4.6050, lon: -74.0800, rating: 4.2 },
             ]);
 
-        })();
-    }, []);
+            return;
+        }
+
+        try {
+            let { status } = await Location.requestForegroundPermissionsAsync();
+
+            if (status !== 'granted') {
+                console.log("Permiso de ubicación denegado");
+
+                setRegion({
+                    latitude: 4.6097,
+                    longitude: -74.0817,
+                    latitudeDelta: 0.05,
+                    longitudeDelta: 0.05,
+                });
+
+                return;
+            }
+
+            const loc = await Location.getCurrentPositionAsync({});
+
+            const userRegion = {
+                latitude: loc.coords.latitude,
+                longitude: loc.coords.longitude,
+                latitudeDelta: 0.02,
+                longitudeDelta: 0.02,
+            };
+
+            setRegion(userRegion);
+
+            setSeamstresses([
+                {
+                    id: 1,
+                    name: 'Modas Elena',
+                    lat: loc.coords.latitude + 0.002,
+                    lon: loc.coords.longitude + 0.002,
+                    rating: 4.8,
+                },
+                {
+                    id: 2,
+                    name: 'Confecciones Ana',
+                    lat: loc.coords.latitude - 0.003,
+                    lon: loc.coords.longitude - 0.001,
+                    rating: 4.5,
+                },
+                {
+                    id: 3,
+                    name: 'Sastrería Express',
+                    lat: loc.coords.latitude + 0.001,
+                    lon: loc.coords.longitude - 0.003,
+                    rating: 4.2,
+                },
+            ]);
+        } catch (error) {
+            console.error("Error obteniendo ubicación:", error);
+            setRegion({
+                latitude: 4.6097,
+                longitude: -74.0817,
+                latitudeDelta: 0.05,
+                longitudeDelta: 0.05,
+            });
+            setSeamstresses([
+                { id: 1, name: 'Modas Elena', lat: 4.6097, lon: -74.0817, rating: 4.8 },
+                { id: 2, name: 'Confecciones Ana', lat: 4.6120, lon: -74.0850, rating: 4.5 },
+                { id: 3, name: 'Sastrería Express', lat: 4.6050, lon: -74.0800, rating: 4.2 },
+            ]);
+        }
+    };
+
+    if (!region) {
+        return (
+            <View style={styles.loading}>
+                <Text>Cargando mapa...</Text>
+            </View>
+        );
+    }
 
     return (
-        <View style={styles.container}>
-            {location ? (
-                Platform.OS !== 'web' ? (
-                    <MapView style={styles.map} initialRegion={location} showsUserLocation={true}>
-                        {seamstresses.map(s => (
-                            <Marker
-                                key={s.id}
-                                coordinate={{ latitude: s.lat, longitude: s.lon }}
-                                title={s.name}
-                                description={`⭐ ${s.rating}`}
-                                onCalloutPress={() => navigation.navigate('SeamstressProfile', { seamstress: s })}
-                            >
-                                <View style={styles.markerContainer}>
-                                    <Ionicons name="cut" size={20} color={Colors.surface} />
-                                </View>
-                            </Marker>
-                        ))}
-                    </MapView>
-                ) : (
-                    <View style={styles.webMapPlaceholder}>
-                        <Text style={styles.webMapTitle}>Mapa no disponible en web</Text>
-                        <Text style={styles.webMapSubtitle}>Modistas cercanas:</Text>
-                        {seamstresses.map(s => (
-                            <View key={s.id} style={styles.webMapItem}>
-                                <Text style={styles.webMapItemText}>{s.name} - ⭐ {s.rating}</Text>
-                            </View>
-                        ))}
-                    </View>
-                )
-            ) : (
-                <View style={styles.loading}>
-                    <Text>Cargando mapa...</Text>
-                </View>
-            )}
+        <SafeAreaView style={styles.container}>
 
-            <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
+            <MapView
+                provider={PROVIDER_GOOGLE}
+                style={styles.map}
+                region={region}
+                showsUserLocation={true}
+                showsMyLocationButton={true}
+            >
+
+                {seamstresses.map((s) => (
+                    <Marker
+                        key={s.id}
+                        coordinate={{
+                            latitude: s.lat,
+                            longitude: s.lon,
+                        }}
+                        title={s.name}
+                        description={`⭐ ${s.rating}`}
+                        onCalloutPress={() =>
+                            navigation.navigate('ChatScreen', {
+                                seamstressName: s.name,
+                                seamstressId: String(s.id),
+                                conversationId: `seamstress-${s.id}`,
+                                orderId: null,
+                            })
+                        }
+                    >
+                        <View style={styles.markerContainer}>
+                            <Ionicons name="cut" size={20} color="#fff" />
+                        </View>
+                    </Marker>
+                ))}
+
+            </MapView>
+
+            <TouchableOpacity
+                style={styles.backButton}
+                onPress={() => navigation.goBack()}
+            >
                 <Ionicons name="arrow-back" size={24} color={Colors.text} />
             </TouchableOpacity>
 
             <View style={styles.footer}>
-                <Text style={styles.footerText}>Explora modistas cercanas</Text>
+                <Text style={styles.footerText}>
+                    Explora modistas cercanas
+                </Text>
             </View>
-        </View>
+
+        </SafeAreaView>
     );
 };
 
 const styles = StyleSheet.create({
+
     container: {
         flex: 1,
         backgroundColor: Colors.background,
     },
+
     map: {
         width: Dimensions.get('window').width,
         height: Dimensions.get('window').height,
     },
+
     loading: {
         flex: 1,
         justifyContent: 'center',
         alignItems: 'center',
     },
+
     backButton: {
         position: 'absolute',
-        top: 50,
+        top: 20,
         left: 20,
         backgroundColor: Colors.surface,
         padding: 10,
-        borderRadius: 20,
-        elevation: 4,
+        borderRadius: 25,
+        elevation: 5,
     },
+
     markerContainer: {
         backgroundColor: Colors.primary,
-        padding: 6,
-        borderRadius: 16,
+        padding: 8,
+        borderRadius: 20,
         borderWidth: 2,
-        borderColor: Colors.surface,
+        borderColor: "#fff",
     },
-    webMapPlaceholder: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 20,
-    },
-    webMapTitle: {
-        fontSize: 20,
-        fontWeight: 'bold',
-        color: Colors.text,
-        marginBottom: 10,
-    },
-    webMapSubtitle: {
-        fontSize: 16,
-        color: Colors.textSecondary,
-        marginBottom: 20,
-    },
-    webMapItem: {
-        backgroundColor: Colors.surface,
-        padding: 10,
-        marginBottom: 10,
-        borderRadius: 8,
-        width: '100%',
-    },
-    webMapItemText: {
-        fontSize: 14,
-        color: Colors.text,
-    },
+
     footer: {
         position: 'absolute',
-        bottom: 40,
+        bottom: 30,
         alignSelf: 'center',
         backgroundColor: Colors.surface,
         paddingVertical: 10,
@@ -188,10 +209,12 @@ const styles = StyleSheet.create({
         borderRadius: 20,
         elevation: 4,
     },
+
     footerText: {
         fontWeight: 'bold',
         color: Colors.text,
     },
+
 });
 
 export default MapScreen;

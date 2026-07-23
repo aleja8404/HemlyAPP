@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../../constants/Colors';
 
@@ -39,11 +38,12 @@ const StatCard = ({ title, value, subtitle, icon, color, trend, size = 'medium' 
     };
 
     return (
-        <LinearGradient
-            colors={[color, color + '88']}
-            style={[styles.statCard, cardSizes[size]]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
+        <View
+            style={[
+                styles.statCard,
+                cardSizes[size],
+                { backgroundColor: color },
+            ]}
         >
             <View style={styles.statHeader}>
                 <View style={styles.statIcon}>
@@ -65,7 +65,7 @@ const StatCard = ({ title, value, subtitle, icon, color, trend, size = 'medium' 
             {subtitle && (
                 <Text style={[styles.statSubtitle, { fontSize: textSizes[size].subtitle }]}>{subtitle}</Text>
             )}
-        </LinearGradient>
+        </View>
     );
 };
 

@@ -69,8 +69,8 @@ const CustomerProfileScreen = ({ navigation }) => {
                         </View>
                         <View style={styles.userInfo}>
                             <Text style={styles.userName}>{user?.name || 'Usuario'}</Text>
-                            <Text style={styles.userEmail}>{user?.email || 'usuario@email.com'}</Text>
-                            <Text style={styles.memberSince}>Miembro desde Jun 2024</Text>
+                            <Text style={styles.userEmail}>{user?.email || 'sin correo'}</Text>
+                            <Text style={styles.memberSince}>{user?.city || user?.address ? `${user?.city || ''} ${user?.address ? '· ' + user.address : ''}` : 'Completa tu perfil'}</Text>
                         </View>
                     </View>
                     <TouchableOpacity onPress={() => navigation.navigate('EditProfile')}>
@@ -78,101 +78,89 @@ const CustomerProfileScreen = ({ navigation }) => {
                     </TouchableOpacity>
                 </View>
 
-                {/* Estadísticas */}
-                <View style={styles.statsContainer}>
-                    <View style={styles.statCard}>
-                        <Text style={styles.statValue}>12</Text>
-                        <Text style={styles.statLabel}>Pedidos</Text>
-                    </View>
-                    <View style={styles.statCard}>
-                        <Text style={styles.statValue}>3</Text>
-                        <Text style={styles.statLabel}>Modistas</Text>
-                    </View>
-                    <View style={styles.statCard}>
-                        <Text style={styles.statValue}>4.8</Text>
-                        <Text style={styles.statLabel}>Rating</Text>
-                    </View>
+                {/* Información básica del perfil */}
+                <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Información Personal</Text>
+                    <ProfileOption
+                        icon="person"
+                        title="Nombre completo"
+                        subtitle={user?.name || 'Sin nombre registrado'}
+                        onPress={null}
+                        showArrow={false}
+                    />
+                    <ProfileOption
+                        icon="male-female"
+                        title="Género"
+                        subtitle={user?.gender || 'Sin especificar'}
+                        onPress={null}
+                        showArrow={false}
+                    />
+                    <ProfileOption
+                        icon="calendar"
+                        title="Fecha de nacimiento"
+                        subtitle={user?.birthDate || 'Sin especificar'}
+                        onPress={null}
+                        showArrow={false}
+                    />
                 </View>
 
-                {/* Sección de Preferencias */}
                 <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Preferencias</Text>
-                    <ToggleOption
-                        icon="notifications"
-                        title="Notificaciones Push"
-                        value={notifications}
-                        onToggle={setNotifications}
-                        color={Colors.primary}
+                    <Text style={styles.sectionTitle}>Contacto y Dirección</Text>
+                    <ProfileOption
+                        icon="call"
+                        title="Teléfono"
+                        subtitle={user?.phone || 'Sin teléfono registrado'}
+                        onPress={null}
+                        showArrow={false}
                     />
-                    <ToggleOption
+                    <ProfileOption
+                        icon="mail"
+                        title="Correo electrónico"
+                        subtitle={user?.email || 'Sin correo registrado'}
+                        onPress={null}
+                        showArrow={false}
+                    />
+                    <ProfileOption
                         icon="location"
-                        title="Compartir Ubicación"
-                        value={locationSharing}
-                        onToggle={setLocationSharing}
-                        color={Colors.secondary}
+                        title="Dirección"
+                        subtitle={user?.address || 'Sin dirección registrada'}
+                        onPress={null}
+                        showArrow={false}
+                    />
+                    <ProfileOption
+                        icon="business"
+                        title="Ciudad / Barrio"
+                        subtitle={
+                            user?.city || user?.neighborhood
+                                ? `${user?.city || ''}${user?.city && user?.neighborhood ? ' · ' : ''}${user?.neighborhood || ''}`
+                                : 'Sin información de ciudad/barrio'
+                        }
+                        onPress={null}
+                        showArrow={false}
                     />
                 </View>
 
-                {/* Sección de Medidas */}
+                {/* Medidas: solo visibles cuando la modista ya las tomó */}
                 <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Mis Medidas</Text>
-                    <ProfileOption
-                        icon="resize"
-                        title="Gestionar Medidas"
-                        subtitle="Actualiza tus medidas personalizadas"
-                        onPress={() => navigation.navigate('Measurements')}
-                        color={Colors.warning}
-                    />
-                </View>
-
-                {/* Sección de Pedidos */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Pedidos</Text>
-                    <ProfileOption
-                        icon="list"
-                        title="Historial de Pedidos"
-                        subtitle="Ver todos tus pedidos anteriores"
-                        onPress={() => navigation.navigate('Orders')}
-                        color={Colors.success}
-                    />
-                    <ProfileOption
-                        icon="card"
-                        title="Métodos de Pago"
-                        subtitle="Gestiona tus tarjetas y métodos de pago"
-                        onPress={() => Alert.alert('Próximamente', 'Esta función estará disponible pronto')}
-                        color={Colors.text}
-                    />
-                </View>
-
-                {/* Sección de Soporte */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Soporte</Text>
-                    <ProfileOption
-                        icon="help-circle"
-                        title="Centro de Ayuda"
-                        subtitle="Preguntas frecuentes y tutoriales"
-                        onPress={() => Alert.alert('Próximamente', 'Esta función estará disponible pronto')}
-                        color={Colors.text}
-                    />
-                    <ProfileOption
-                        icon="chatbubbles"
-                        title="Contactar Soporte"
-                        subtitle="Chatea con nuestro equipo de soporte"
-                        onPress={() => Alert.alert('Próximamente', 'Esta función estará disponible pronto')}
-                        color={Colors.text}
-                    />
-                    <ProfileOption
-                        icon="document-text"
-                        title="Términos y Condiciones"
-                        onPress={() => Alert.alert('Próximamente', 'Esta función estará disponible pronto')}
-                        color={Colors.text}
-                    />
-                    <ProfileOption
-                        icon="shield-checkmark"
-                        title="Política de Privacidad"
-                        onPress={() => Alert.alert('Próximamente', 'Esta función estará disponible pronto')}
-                        color={Colors.text}
-                    />
+                    <Text style={styles.sectionTitle}>Medidas</Text>
+                    {user?.hasMeasurements ? (
+                        <ProfileOption
+                            icon="resize"
+                            title="Ver mis medidas"
+                            subtitle="Tus medidas tomadas por tu modista"
+                            onPress={() => navigation.navigate('Measurements')}
+                            color={Colors.warning}
+                        />
+                    ) : (
+                        <ProfileOption
+                            icon="resize"
+                            title="Sin medidas registradas"
+                            subtitle="Tus medidas aparecerán aquí cuando tu modista las tome"
+                            onPress={null}
+                            showArrow={false}
+                            color={Colors.textSecondary}
+                        />
+                    )}
                 </View>
 
                 {/* Cerrar Sesión */}

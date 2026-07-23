@@ -88,6 +88,34 @@ const DashboardScreen = ({ navigation }) => {
                     </TouchableOpacity>
                 </View>
 
+                {/* Acciones rápidas (Movidas a la parte superior absoluta) */}
+                <View style={styles.quickActions}>
+                    <Text style={styles.sectionTitle}>Acciones Rápidas</Text>
+                    <View style={styles.actionsGrid}>
+                        <TouchableOpacity
+                            style={[styles.actionButton, { backgroundColor: Colors.primary }]}
+                            onPress={() => navigation.navigate('Clients')}
+                        >
+                            <Ionicons name="person-add" size={24} color={Colors.surface} />
+                            <Text style={styles.actionButtonText}>Nuevo Cliente</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.actionButton, { backgroundColor: Colors.success }]}
+                            onPress={() => navigation.navigate('Payments')}
+                        >
+                            <Ionicons name="card" size={24} color={Colors.surface} />
+                            <Text style={styles.actionButtonText}>Registrar Pago</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.actionButton, { backgroundColor: Colors.warning }]}
+                            onPress={() => navigation.navigate('Measurements')}
+                        >
+                            <Ionicons name="resize" size={24} color={Colors.surface} />
+                            <Text style={styles.actionButtonText}>Medidas</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+
                 {/* Tarjetas de estadísticas */}
                 <View style={styles.statsGrid}>
                     <StatCard
@@ -123,6 +151,8 @@ const DashboardScreen = ({ navigation }) => {
                         trend={5}
                     />
                 </View>
+
+
 
                 {/* Selector de período */}
                 <View style={styles.periodSelector}>
@@ -162,40 +192,7 @@ const DashboardScreen = ({ navigation }) => {
                 {/* Actividad reciente */}
                 <RecentActivity navigation={navigation} />
 
-                {/* Acciones rápidas */}
-                <View style={styles.quickActions}>
-                    <Text style={styles.sectionTitle}>Acciones Rápidas</Text>
-                    <View style={styles.actionsGrid}>
-                        <TouchableOpacity
-                            style={[styles.actionButton, { backgroundColor: Colors.primary }]}
-                            onPress={() => navigation.navigate('Clients')}
-                        >
-                            <Ionicons name="person-add" size={20} color={Colors.surface} />
-                            <Text style={styles.actionButtonText}>Nuevo Cliente</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                            style={[styles.actionButton, { backgroundColor: Colors.success }]}
-                            onPress={() => navigation.navigate('Payments')}
-                        >
-                            <Ionicons name="card" size={20} color={Colors.surface} />
-                            <Text style={styles.actionButtonText}>Registrar Pago</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                            style={[styles.actionButton, { backgroundColor: Colors.secondary }]}
-                            onPress={() => navigation.navigate('Patterns')}
-                        >
-                            <Ionicons name="cut" size={20} color={Colors.surface} />
-                            <Text style={styles.actionButtonText}>Nuevo Molde</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                            style={[styles.actionButton, { backgroundColor: Colors.warning }]}
-                            onPress={() => navigation.navigate('Measurements')}
-                        >
-                            <Ionicons name="resize" size={20} color={Colors.surface} />
-                            <Text style={styles.actionButtonText}>Medidas</Text>
-                        </TouchableOpacity>
-                    </View>
-                </View>
+
             </ScrollView>
         </SafeAreaView>
     );

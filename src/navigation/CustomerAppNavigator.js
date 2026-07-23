@@ -6,15 +6,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../constants/Colors';
 
 // Customer Screen Imports
-import CustomerDashboardScreen from '../screens/Customer/CustomerDashboardScreen';
+import CustomerDashboardScreen from '../Seamstress/Customer/CustomerDashboardScreen';
 import MapScreen from '../screens/Map/MapScreen';
 import WebMapScreen from '../screens/Map/WebMapScreen';
-import OrdersScreen from '../screens/Customer/OrdersScreen';
-import ChatListScreen from '../screens/Customer/ChatListScreen';
-import CustomerProfileScreen from '../screens/Customer/CustomerProfileScreen';
-import OrderDetailScreen from '../screens/Customer/OrderDetailScreen';
+import OrdersScreen from '../Seamstress/Customer/OrdersScreen';
+import ChatListScreen from '../Seamstress/Customer/ChatListScreen';
+import CustomerProfileScreen from '../Seamstress/Customer/CustomerProfileScreen';
+import OrderDetailScreen from '../Seamstress/Customer/OrderDetailScreen';
 import ChatScreen from '../screens/Map/ChatScreen';
-import MeasurementsScreen from '../screens/Customer/MeasurementsScreen';
+import MeasurementsScreen from '../Seamstress/Customer/MeasurementsScreen';
+import SeamstressProfileScreen from '../Seamstress/SeamstressProfileScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -61,6 +62,7 @@ const CustomerAppNavigator = () => {
             <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
             <Stack.Screen name="ChatScreen" component={ChatScreen} />
             <Stack.Screen name="Measurements" component={MeasurementsScreen} />
+            <Stack.Screen name="SeamstressProfile" component={SeamstressProfileScreen} />
         </Stack.Navigator>
     );
 };

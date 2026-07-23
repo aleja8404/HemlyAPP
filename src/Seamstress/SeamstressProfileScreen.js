@@ -77,11 +77,11 @@ const SeamstressProfileScreen = ({ navigation, route }) => {
 
             <View style={styles.footer}>
                 <TouchableOpacity
-                    style={styles.chatButton}
-                    onPress={() => navigation.navigate('Chat', { name: seamstressData.name })}
+                    style={styles.editButton}
+                    onPress={() => console.log('Edit profile pressed')}
                 >
-                    <Ionicons name="chatbubble-ellipses" size={24} color={Colors.surface} />
-                    <Text style={styles.chatButtonText}>Contactar</Text>
+                    <Ionicons name="create-outline" size={24} color={Colors.surface} />
+                    <Text style={styles.editButtonText}>Actualizar Datos</Text>
                 </TouchableOpacity>
             </View>
         </SafeAreaView>
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
         borderTopWidth: 1,
         borderTopColor: Colors.border,
     },
-    chatButton: {
+    editButton: {
         backgroundColor: Colors.primary,
         flexDirection: 'row',
         justifyContent: 'center',
@@ -203,7 +203,7 @@ const styles = StyleSheet.create({
         padding: 16,
         borderRadius: 16,
     },
-    chatButtonText: {
+    editButtonText: {
         color: Colors.surface,
         fontSize: 18,
         fontWeight: 'bold',

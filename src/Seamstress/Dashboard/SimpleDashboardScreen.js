@@ -227,13 +227,6 @@ const SimpleDashboardScreen = ({ navigation }) => {
                             <Text style={styles.actionButtonText}>Registrar Pago</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
-                            style={[styles.actionButton, { backgroundColor: Colors.secondary }]}
-                            onPress={() => navigation.navigate('Patterns')}
-                        >
-                            <Ionicons name="cut" size={20} color={Colors.surface} />
-                            <Text style={styles.actionButtonText}>Nuevo Molde</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
                             style={[styles.actionButton, { backgroundColor: Colors.warning }]}
                             onPress={() => navigation.navigate('Measurements')}
                         >

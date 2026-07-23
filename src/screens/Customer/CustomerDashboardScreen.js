@@ -124,13 +124,6 @@ const CustomerDashboardScreen = ({ navigation }) => {
                             onPress={() => navigation.navigate('Chat')}
                             subtitle="Mensajes"
                         />
-                        <QuickAction
-                            title="Medidas"
-                            icon="resize"
-                            color={Colors.warning}
-                            onPress={() => navigation.navigate('Measurements')}
-                            subtitle="Mis medidas"
-                        />
                     </View>
                 </View>
 

@@ -5,11 +5,13 @@ import { useAuth } from '../../context/AuthContext';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
-const LoginScreen = ({ navigation }) => {
+const LoginScreen = ({ navigation, route }) => {
     const { login } = useAuth();
 
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+
+    const roleFromRoute = route?.params?.role;
 
     const handleLogin = async () => {
         if (!email || !password) {
@@ -17,14 +19,16 @@ const LoginScreen = ({ navigation }) => {
             return;
         }
         
-        // Determinar rol basado en el email para demo
-        const role = email.includes('costurera') || email.includes('seamstress') ? 'seamstress' : 'customer';
+        // Determinar rol: si viene desde selección de rol, usarlo; si no, inferir por email (demo)
+        const inferredRole = email.includes('costurera') || email.includes('seamstress') ? 'seamstress' : 'customer';
+        const role = roleFromRoute || inferredRole;
         
         await login({
             name: email.split('@')[0],
             email,
             role,
-            id: Math.random().toString()
+            id: Math.random().toString(),
+            hasMeasurements: false,
         });
     };
 
@@ -35,13 +39,22 @@ const LoginScreen = ({ navigation }) => {
                 style={{ flex: 1 }}
             >
                 <ScrollView contentContainerStyle={styles.scrollContent}>
-                    <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+                    <TouchableOpacity 
+                        onPress={() => {
+                            if (navigation.canGoBack()) {
+                                navigation.goBack();
+                            } else {
+                                navigation.navigate('RoleSelection');
+                            }
+                        }} 
+                        style={styles.backButton}
+                    >
                         <Ionicons name="arrow-back" size={24} color={Colors.text} />
                     </TouchableOpacity>
 
                     <View style={styles.header}>
                         <Text style={styles.title}>Bienvenido de nuevo</Text>
-                        <Text style={styles.subtitle}>Ingresa como {role === 'seamstress' ? 'Modista' : 'Cliente'}</Text>
+                        <Text style={styles.subtitle}>Ingresa como {(roleFromRoute || 'customer') === 'seamstress' ? 'Modista' : 'Cliente'}</Text>
                     </View>
 
                     <View style={styles.form}>
@@ -72,7 +85,7 @@ const LoginScreen = ({ navigation }) => {
                             <Text style={styles.loginButtonText}>Iniciar Sesión</Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity onPress={() => navigation.navigate('Register', { role })}>
+                        <TouchableOpacity onPress={() => navigation.navigate('Register', { role: roleFromRoute || 'customer' })}>
                             <Text style={styles.linkText}>
                                 No tienes cuenta? <Text style={styles.linkBold}>Regístrate</Text>
                             </Text>

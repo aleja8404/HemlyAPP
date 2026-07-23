@@ -28,7 +28,7 @@ const RegisterScreen = ({ navigation, route }) => {
             Alert.alert('Error', 'Por favor completa los campos obligatorios');
             return;
         }
-        
+
         // Mock register with complete customer data
         await register({
             firstName,
@@ -47,6 +47,7 @@ const RegisterScreen = ({ navigation, route }) => {
                 phone: emergencyContactPhone,
                 relationship: emergencyContactRelation,
             },
+            hasMeasurements: false,
             id: Math.random().toString()
         });
     };
@@ -58,7 +59,16 @@ const RegisterScreen = ({ navigation, route }) => {
                 style={{ flex: 1 }}
             >
                 <ScrollView contentContainerStyle={styles.scrollContent}>
-                    <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+                    <TouchableOpacity
+                        onPress={() => {
+                            if (navigation.canGoBack()) {
+                                navigation.goBack();
+                            } else {
+                                navigation.navigate('RoleSelection');
+                            }
+                        }}
+                        style={styles.backButton}
+                    >
                         <Ionicons name="arrow-back" size={24} color={Colors.text} />
                     </TouchableOpacity>
 
@@ -70,7 +80,7 @@ const RegisterScreen = ({ navigation, route }) => {
                     <View style={styles.form}>
                         {/* Basic Information */}
                         <Text style={styles.sectionTitle}>Información Básica</Text>
-                        
+
                         <View style={styles.row}>
                             <View style={[styles.inputContainer, styles.halfWidth]}>
                                 <Ionicons name="person-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
@@ -130,7 +140,7 @@ const RegisterScreen = ({ navigation, route }) => {
                         {role === 'customer' && (
                             <>
                                 <Text style={styles.sectionTitle}>Información Adicional</Text>
-                                
+
                                 <View style={styles.row}>
                                     <View style={[styles.inputContainer, styles.halfWidth]}>
                                         <Ionicons name="person-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
@@ -141,11 +151,12 @@ const RegisterScreen = ({ navigation, route }) => {
                                             onChangeText={setGender}
                                         />
                                     </View>
+
                                     <View style={[styles.inputContainer, styles.halfWidth]}>
-                                        <Ionicons name="calendar" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
+                                        <Ionicons name="calendar-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
                                         <TextInput
                                             style={styles.input}
-                                            placeholder="Fecha de nacimiento (DD/MM/AAAA)"
+                                            placeholder="Fecha de Nac."
                                             value={birthDate}
                                             onChangeText={setBirthDate}
                                         />
@@ -184,7 +195,7 @@ const RegisterScreen = ({ navigation, route }) => {
                                 </View>
 
                                 <Text style={styles.sectionTitle}>Contacto de Emergencia</Text>
-                                
+
                                 <View style={styles.inputContainer}>
                                     <Ionicons name="person-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
                                     <TextInput
@@ -206,11 +217,12 @@ const RegisterScreen = ({ navigation, route }) => {
                                             keyboardType="phone-pad"
                                         />
                                     </View>
+
                                     <View style={[styles.inputContainer, styles.halfWidth]}>
-                                        <Ionicons name="people" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
+                                        <Ionicons name="people-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
                                         <TextInput
                                             style={styles.input}
-                                            placeholder="Relación"
+                                            placeholder="Parentesco"
                                             value={emergencyContactRelation}
                                             onChangeText={setEmergencyContactRelation}
                                         />
@@ -228,6 +240,7 @@ const RegisterScreen = ({ navigation, route }) => {
                                 Ya tienes cuenta? <Text style={styles.linkBold}>Inicia Sesión</Text>
                             </Text>
                         </TouchableOpacity>
+
                     </View>
                 </ScrollView>
             </KeyboardAvoidingView>

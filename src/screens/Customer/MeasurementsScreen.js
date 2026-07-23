@@ -126,6 +126,28 @@ const MeasurementsScreen = ({ navigation }) => {
         </TouchableOpacity>
     );
 
+    const hasMeasurements = true; // en una implementación real vendría del backend/modista
+
+    if (!hasMeasurements) {
+        return (
+            <SafeAreaView style={styles.container}>
+                <View style={[styles.header, { marginTop: 20 }]}>
+                    <TouchableOpacity onPress={() => navigation.goBack()}>
+                        <Ionicons name="arrow-back" size={24} color={Colors.text} />
+                    </TouchableOpacity>
+                    <Text style={styles.title}>Mis Medidas</Text>
+                    <View style={{ width: 24 }} />
+                </View>
+                <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 20 }}>
+                    <Ionicons name="resize" size={48} color={Colors.textSecondary} />
+                    <Text style={{ marginTop: 16, fontSize: 16, color: Colors.text, textAlign: 'center' }}>
+                        Tu modista aún no ha registrado tus medidas. Cuando lo haga, podrás verlas aquí.
+                    </Text>
+                </View>
+            </SafeAreaView>
+        );
+    }
+
     return (
         <SafeAreaView style={styles.container}>
             <ScrollView contentContainerStyle={styles.scrollContent}>

@@ -36,14 +36,14 @@ const RoleSelectionScreen = ({ navigation }) => {
 
                 <TouchableOpacity
                     style={[styles.card, styles.clientCard]}
-                    onPress={() => selectRole('client')}
+                    onPress={() => selectRole('customer')}
                 >
                     <View style={[styles.iconContainer, styles.clientIcon]}>
                         <Ionicons name="person" size={40} color={Colors.surface} />
                     </View>
                     <View style={styles.textContainer}>
                         <Text style={styles.roleTitle}>Soy Cliente</Text>
-                        <Text style={styles.roleDesc}>Busca modistas y revisa tus medidas.</Text>
+                        <Text style={styles.roleDesc}>Busca modistas cercanas y gestiona tus pedidos.</Text>
                     </View>
                 </TouchableOpacity>
             </View>
