@@ -1,24 +1,126 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, Alert } from 'react-native';
-import { Colors } from '../../constants/Colors';
+import React, { useState, useEffect } from 'react';
+import {
+    View,
+    Text,
+    StyleSheet,
+    ScrollView,
+    TouchableOpacity,
+    Alert,
+    Modal,
+    TextInput,
+    ActivityIndicator,
+    KeyboardAvoidingView,
+    Platform,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { Colors } from '../../constants/Colors';
 import { useAuth } from '../../context/AuthContext';
+import { supabase } from '../../services/supabaseClient';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const CustomerProfileScreen = ({ navigation }) => {
     const { user, logout } = useAuth();
-    const [notifications, setNotifications] = useState(true);
-    const [locationSharing, setLocationSharing] = useState(false);
+
+    const [editModalVisible, setEditModalVisible] = useState(false);
+    const [saving, setSaving] = useState(false);
+
+    // Datos del formulario de edición
+    const [name, setName] = useState('');
+    const [phone, setPhone] = useState('');
+    const [gender, setGender] = useState('');
+    const [birthDate, setBirthDate] = useState('');
+    const [address, setAddress] = useState('');
+    const [neighborhood, setNeighborhood] = useState('');
+    const [city, setCity] = useState('');
+
+    useEffect(() => {
+        if (user) {
+            setName(user.name || user.firstName ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : '');
+            setPhone(user.phone || '');
+            setGender(user.gender || '');
+            setBirthDate(user.birthDate || '');
+            setAddress(user.address || '');
+            setNeighborhood(user.neighborhood || '');
+            setCity(user.city || '');
+        }
+    }, [user]);
+
+    const handleOpenEdit = () => {
+        if (user) {
+            setName(user.name || `${user.firstName || ''} ${user.lastName || ''}`.trim());
+            setPhone(user.phone || '');
+            setGender(user.gender || '');
+            setBirthDate(user.birthDate || '');
+            setAddress(user.address || '');
+            setNeighborhood(user.neighborhood || '');
+            setCity(user.city || '');
+        }
+        setEditModalVisible(true);
+    };
+
+    const handleSaveProfile = async () => {
+        setSaving(true);
+        try {
+            const updatedData = {
+                name: name.trim(),
+                phone: phone.trim(),
+                gender: gender.trim(),
+                birthDate: birthDate.trim(),
+                address: address.trim(),
+                neighborhood: neighborhood.trim(),
+                city: city.trim(),
+            };
+
+            // 1. Guardar en AsyncStorage
+            const stored = await AsyncStorage.getItem('@auth_user');
+            if (stored) {
+                const current = JSON.parse(stored);
+                const merged = { ...current, ...updatedData };
+                await AsyncStorage.setItem('@auth_user', JSON.stringify(merged));
+            }
+
+            // 2. Sincronizar en Supabase si tiene email
+            if (user?.email) {
+                try {
+                    const cleanEmail = user.email.toLowerCase().trim();
+                    const splitted = name.trim().split(' ');
+                    const nombres = splitted[0] || name.trim();
+                    const apellidos = splitted.slice(1).join(' ') || '';
+
+                    await supabase
+                        .from('clientes')
+                        .update({
+                            nombres,
+                            apellidos,
+                            telefono: updatedData.phone,
+                            genero: updatedData.gender,
+                            fecha_nacimiento: updatedData.birthDate,
+                            direccion_completa: updatedData.address,
+                            barrio: updatedData.neighborhood,
+                            ciudad: updatedData.city,
+                        })
+                        .eq('email', cleanEmail);
+                } catch (dbErr) {
+                    console.log('Supabase profile update note:', dbErr.message);
+                }
+            }
+
+            setEditModalVisible(false);
+            Alert.alert('¡Perfil Actualizado!', 'Tus datos han sido actualizados con éxito.');
+        } catch (e) {
+            Alert.alert('Error', 'No se pudo guardar el perfil. Intenta nuevamente.');
+        } finally {
+            setSaving(false);
+        }
+    };
 
     const handleLogout = () => {
         Alert.alert(
             'Cerrar Sesión',
             '¿Estás seguro de que quieres cerrar sesión?',
             [
-                {
-                    text: 'Cancelar',
-                    style: 'cancel',
-                },
+                { text: 'Cancelar', style: 'cancel' },
                 {
                     text: 'Cerrar Sesión',
                     onPress: () => logout(),
@@ -28,154 +130,267 @@ const CustomerProfileScreen = ({ navigation }) => {
         );
     };
 
-    const ProfileOption = ({ icon, title, subtitle, onPress, showArrow = true, color = Colors.text }) => (
-        <TouchableOpacity style={styles.profileOption} onPress={onPress}>
-            <View style={styles.optionLeft}>
-                <Ionicons name={icon} size={24} color={color} />
-                <View style={styles.optionText}>
-                    <Text style={styles.optionTitle}>{title}</Text>
-                    {subtitle && <Text style={styles.optionSubtitle}>{subtitle}</Text>}
-                </View>
-            </View>
-            {showArrow && <Ionicons name="chevron-forward" size={20} color={Colors.textSecondary} />}
-        </TouchableOpacity>
-    );
+    const getInitials = () => {
+        if (!user) return 'C';
+        const raw = (user.name || user.firstName || user.email || 'C').trim();
+        return raw.charAt(0).toUpperCase();
+    };
 
-    const ToggleOption = ({ icon, title, value, onToggle, color = Colors.text }) => (
-        <View style={styles.profileOption}>
-            <View style={styles.optionLeft}>
-                <Ionicons name={icon} size={24} color={color} />
-                <Text style={styles.optionTitle}>{title}</Text>
-            </View>
-            <Switch
-                value={value}
-                onValueChange={onToggle}
-                trackColor={{ false: Colors.border, true: Colors.primary + '40' }}
-                thumbColor={value ? Colors.primary : Colors.textSecondary}
-            />
-        </View>
-    );
+    const getDisplayName = () => {
+        if (!user) return 'Cliente';
+        if (name) return name;
+        if (user.name) return user.name;
+        if (user.firstName) return `${user.firstName} ${user.lastName || ''}`.trim();
+        if (user.email) return user.email.split('@')[0];
+        return 'Cliente';
+    };
+
+    const getCityBarrioDisplay = () => {
+        const parts = [];
+        if (city) parts.push(city);
+        else if (user?.city) parts.push(user.city);
+
+        if (neighborhood) parts.push(neighborhood);
+        else if (user?.neighborhood) parts.push(user.neighborhood);
+
+        return parts.length > 0 ? parts.join(', ') : 'Sin información de ciudad/barrio';
+    };
 
     return (
         <SafeAreaView style={styles.container}>
-            <ScrollView contentContainerStyle={styles.scrollContent}>
-                {/* Header con información del usuario */}
-                <View style={styles.header}>
-                    <View style={styles.profileInfo}>
+            <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+                {/* Header / Tarjeta Principal del Perfil */}
+                <View style={styles.profileHeaderCard}>
+                    <View style={styles.avatarWrap}>
                         <View style={styles.avatar}>
-                            <Text style={styles.avatarText}>
-                                {user?.name?.split(' ').map(n => n[0]).join('').toUpperCase() || 'U'}
-                            </Text>
-                        </View>
-                        <View style={styles.userInfo}>
-                            <Text style={styles.userName}>{user?.name || 'Usuario'}</Text>
-                            <Text style={styles.userEmail}>{user?.email || 'sin correo'}</Text>
-                            <Text style={styles.memberSince}>{user?.city || user?.address ? `${user?.city || ''} ${user?.address ? '· ' + user.address : ''}` : 'Completa tu perfil'}</Text>
+                            <Text style={styles.avatarText}>{getInitials()}</Text>
                         </View>
                     </View>
-                    <TouchableOpacity onPress={() => navigation.navigate('EditProfile')}>
-                        <Ionicons name="create" size={24} color={Colors.primary} />
+
+                    <View style={styles.profileDetails}>
+                        <Text style={styles.profileName} numberOfLines={1}>
+                            {getDisplayName()}
+                        </Text>
+                        <Text style={styles.profileEmail} numberOfLines={1}>
+                            {user?.email || 'cliente@email.com'}
+                        </Text>
+                        <Text style={styles.profileStatus}>
+                            {user?.phone || user?.address ? 'Cliente registrado' : 'Completa tu perfil'}
+                        </Text>
+                    </View>
+
+                    <TouchableOpacity
+                        style={styles.editIconButton}
+                        onPress={handleOpenEdit}
+                        activeOpacity={0.8}
+                    >
+                        <Ionicons name="create" size={20} color="#3B2896" />
                     </TouchableOpacity>
                 </View>
 
-                {/* Información básica del perfil */}
+                {/* Sección 1: Información Personal */}
                 <View style={styles.section}>
                     <Text style={styles.sectionTitle}>Información Personal</Text>
-                    <ProfileOption
-                        icon="person"
-                        title="Nombre completo"
-                        subtitle={user?.name || 'Sin nombre registrado'}
-                        onPress={null}
-                        showArrow={false}
-                    />
-                    <ProfileOption
-                        icon="male-female"
-                        title="Género"
-                        subtitle={user?.gender || 'Sin especificar'}
-                        onPress={null}
-                        showArrow={false}
-                    />
-                    <ProfileOption
-                        icon="calendar"
-                        title="Fecha de nacimiento"
-                        subtitle={user?.birthDate || 'Sin especificar'}
-                        onPress={null}
-                        showArrow={false}
-                    />
+
+                    {/* Nombre completo */}
+                    <View style={styles.infoCard}>
+                        <View style={styles.iconContainer}>
+                            <Ionicons name="person" size={20} color="#1E293B" />
+                        </View>
+                        <View style={styles.infoContent}>
+                            <Text style={styles.infoTitle}>Nombre completo</Text>
+                            <Text style={styles.infoValue}>{getDisplayName()}</Text>
+                        </View>
+                    </View>
+
+                    {/* Género */}
+                    <View style={styles.infoCard}>
+                        <View style={styles.iconContainer}>
+                            <Ionicons name="male-female" size={20} color="#1E293B" />
+                        </View>
+                        <View style={styles.infoContent}>
+                            <Text style={styles.infoTitle}>Género</Text>
+                            <Text style={styles.infoValue}>{gender || user?.gender || 'Sin especificar'}</Text>
+                        </View>
+                    </View>
+
+                    {/* Fecha de nacimiento */}
+                    <View style={styles.infoCard}>
+                        <View style={styles.iconContainer}>
+                            <Ionicons name="calendar" size={20} color="#1E293B" />
+                        </View>
+                        <View style={styles.infoContent}>
+                            <Text style={styles.infoTitle}>Fecha de nacimiento</Text>
+                            <Text style={styles.infoValue}>{birthDate || user?.birthDate || 'Sin especificar'}</Text>
+                        </View>
+                    </View>
                 </View>
 
+                {/* Sección 2: Contacto y Dirección */}
                 <View style={styles.section}>
                     <Text style={styles.sectionTitle}>Contacto y Dirección</Text>
-                    <ProfileOption
-                        icon="call"
-                        title="Teléfono"
-                        subtitle={user?.phone || 'Sin teléfono registrado'}
-                        onPress={null}
-                        showArrow={false}
-                    />
-                    <ProfileOption
-                        icon="mail"
-                        title="Correo electrónico"
-                        subtitle={user?.email || 'Sin correo registrado'}
-                        onPress={null}
-                        showArrow={false}
-                    />
-                    <ProfileOption
-                        icon="location"
-                        title="Dirección"
-                        subtitle={user?.address || 'Sin dirección registrada'}
-                        onPress={null}
-                        showArrow={false}
-                    />
-                    <ProfileOption
-                        icon="business"
-                        title="Ciudad / Barrio"
-                        subtitle={
-                            user?.city || user?.neighborhood
-                                ? `${user?.city || ''}${user?.city && user?.neighborhood ? ' · ' : ''}${user?.neighborhood || ''}`
-                                : 'Sin información de ciudad/barrio'
-                        }
-                        onPress={null}
-                        showArrow={false}
-                    />
+
+                    {/* Teléfono */}
+                    <View style={styles.infoCard}>
+                        <View style={styles.iconContainer}>
+                            <Ionicons name="call" size={20} color="#1E293B" />
+                        </View>
+                        <View style={styles.infoContent}>
+                            <Text style={styles.infoTitle}>Teléfono</Text>
+                            <Text style={styles.infoValue}>{phone || user?.phone || 'Sin teléfono registrado'}</Text>
+                        </View>
+                    </View>
+
+                    {/* Correo electrónico */}
+                    <View style={styles.infoCard}>
+                        <View style={styles.iconContainer}>
+                            <Ionicons name="mail" size={20} color="#1E293B" />
+                        </View>
+                        <View style={styles.infoContent}>
+                            <Text style={styles.infoTitle}>Correo electrónico</Text>
+                            <Text style={styles.infoValue}>{user?.email || 'Sin correo registrado'}</Text>
+                        </View>
+                    </View>
+
+                    {/* Dirección */}
+                    <View style={styles.infoCard}>
+                        <View style={styles.iconContainer}>
+                            <Ionicons name="location" size={20} color="#1E293B" />
+                        </View>
+                        <View style={styles.infoContent}>
+                            <Text style={styles.infoTitle}>Dirección</Text>
+                            <Text style={styles.infoValue}>{address || user?.address || 'Sin dirección registrada'}</Text>
+                        </View>
+                    </View>
+
+                    {/* Ciudad / Barrio */}
+                    <View style={styles.infoCard}>
+                        <View style={styles.iconContainer}>
+                            <Ionicons name="business" size={20} color="#1E293B" />
+                        </View>
+                        <View style={styles.infoContent}>
+                            <Text style={styles.infoTitle}>Ciudad / Barrio</Text>
+                            <Text style={styles.infoValue}>{getCityBarrioDisplay()}</Text>
+                        </View>
+                    </View>
                 </View>
 
-                {/* Medidas: solo visibles cuando la modista ya las tomó */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Medidas</Text>
-                    {user?.hasMeasurements ? (
-                        <ProfileOption
-                            icon="resize"
-                            title="Ver mis medidas"
-                            subtitle="Tus medidas tomadas por tu modista"
-                            onPress={() => navigation.navigate('Measurements')}
-                            color={Colors.warning}
-                        />
-                    ) : (
-                        <ProfileOption
-                            icon="resize"
-                            title="Sin medidas registradas"
-                            subtitle="Tus medidas aparecerán aquí cuando tu modista las tome"
-                            onPress={null}
-                            showArrow={false}
-                            color={Colors.textSecondary}
-                        />
-                    )}
-                </View>
-
-                {/* Cerrar Sesión */}
-                <View style={styles.section}>
-                    <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-                        <Ionicons name="log-out" size={24} color={Colors.error} />
+                {/* Sección 3: Botón Cerrar Sesión al final */}
+                <View style={styles.logoutSection}>
+                    <TouchableOpacity
+                        style={styles.logoutCard}
+                        onPress={handleLogout}
+                        activeOpacity={0.85}
+                    >
+                        <Ionicons name="log-out-outline" size={22} color="#DC2626" style={{ marginRight: 8 }} />
                         <Text style={styles.logoutText}>Cerrar Sesión</Text>
                     </TouchableOpacity>
                 </View>
-
-                {/* Versión de la app */}
-                <View style={styles.versionContainer}>
-                    <Text style={styles.versionText}>Versión 1.0.0</Text>
-                </View>
             </ScrollView>
+
+            {/* MODAL DE EDICIÓN DE PERFIL */}
+            <Modal
+                visible={editModalVisible}
+                animationType="slide"
+                transparent={true}
+                onRequestClose={() => setEditModalVisible(false)}
+            >
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                    style={styles.modalOverlay}
+                >
+                    <View style={styles.editModalContainer}>
+                        <View style={styles.modalHeader}>
+                            <Text style={styles.modalTitle}>Editar Mi Perfil</Text>
+                            <TouchableOpacity onPress={() => setEditModalVisible(false)}>
+                                <Ionicons name="close" size={24} color="#64748B" />
+                            </TouchableOpacity>
+                        </View>
+
+                        <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
+                            <View style={styles.inputGroup}>
+                                <Text style={styles.inputLabel}>Nombre completo</Text>
+                                <TextInput
+                                    style={styles.modalInput}
+                                    value={name}
+                                    onChangeText={setName}
+                                    placeholder="Tu nombre completo"
+                                    placeholderTextColor="#94A3B8"
+                                />
+                            </View>
+
+                            <View style={styles.inputGroup}>
+                                <Text style={styles.inputLabel}>Teléfono</Text>
+                                <TextInput
+                                    style={styles.modalInput}
+                                    value={phone}
+                                    onChangeText={setPhone}
+                                    placeholder="Ej. 300 123 4567"
+                                    placeholderTextColor="#94A3B8"
+                                    keyboardType="phone-pad"
+                                />
+                            </View>
+
+                            <View style={styles.inputGroup}>
+                                <Text style={styles.inputLabel}>Género</Text>
+                                <TextInput
+                                    style={styles.modalInput}
+                                    value={gender}
+                                    onChangeText={setGender}
+                                    placeholder="Femenino, Masculino, etc."
+                                    placeholderTextColor="#94A3B8"
+                                />
+                            </View>
+
+                            <View style={styles.inputGroup}>
+                                <Text style={styles.inputLabel}>Fecha de nacimiento</Text>
+                                <TextInput
+                                    style={styles.modalInput}
+                                    value={birthDate}
+                                    onChangeText={setBirthDate}
+                                    placeholder="AAAA-MM-DD"
+                                    placeholderTextColor="#94A3B8"
+                                />
+                            </View>
+
+                            <View style={styles.inputGroup}>
+                                <Text style={styles.inputLabel}>Dirección</Text>
+                                <TextInput
+                                    style={styles.modalInput}
+                                    value={address}
+                                    onChangeText={setAddress}
+                                    placeholder="Ej. Calle 123 # 45-67"
+                                    placeholderTextColor="#94A3B8"
+                                />
+                            </View>
+
+                            <View style={styles.inputGroup}>
+                                <Text style={styles.inputLabel}>Ciudad / Barrio</Text>
+                                <TextInput
+                                    style={styles.modalInput}
+                                    value={city}
+                                    onChangeText={setCity}
+                                    placeholder="Ej. Bogotá, Chapinero"
+                                    placeholderTextColor="#94A3B8"
+                                />
+                            </View>
+
+                            <TouchableOpacity
+                                style={[styles.saveModalButton, saving && { opacity: 0.7 }]}
+                                onPress={handleSaveProfile}
+                                disabled={saving}
+                                activeOpacity={0.85}
+                            >
+                                {saving ? (
+                                    <ActivityIndicator size="small" color="#FFFFFF" />
+                                ) : (
+                                    <Text style={styles.saveModalButtonText}>Guardar Cambios</Text>
+                                )}
+                            </TouchableOpacity>
+                        </ScrollView>
+                    </View>
+                </KeyboardAvoidingView>
+            </Modal>
         </SafeAreaView>
     );
 };
@@ -183,136 +398,193 @@ const CustomerProfileScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: Colors.background,
+        backgroundColor: '#F8FAFC',
     },
     scrollContent: {
         padding: 20,
+        paddingBottom: 40,
     },
-    header: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'flex-start',
-        marginBottom: 25,
-    },
-    profileInfo: {
+    profileHeaderCard: {
         flexDirection: 'row',
         alignItems: 'center',
-        flex: 1,
+        backgroundColor: '#FFFFFF',
+        borderRadius: 20,
+        padding: 18,
+        marginBottom: 20,
+        elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.06,
+        shadowRadius: 6,
+    },
+    avatarWrap: {
+        marginRight: 14,
     },
     avatar: {
-        width: 60,
-        height: 60,
-        borderRadius: 30,
-        backgroundColor: Colors.primary,
+        width: 58,
+        height: 58,
+        borderRadius: 29,
+        backgroundColor: '#3B2896',
         justifyContent: 'center',
         alignItems: 'center',
-        marginRight: 15,
     },
     avatarText: {
-        color: Colors.surface,
-        fontSize: 20,
+        color: '#FFFFFF',
+        fontSize: 24,
         fontWeight: 'bold',
     },
-    userInfo: {
+    profileDetails: {
         flex: 1,
     },
-    userName: {
-        fontSize: 20,
-        fontWeight: 'bold',
-        color: Colors.text,
-        marginBottom: 3,
-    },
-    userEmail: {
-        fontSize: 14,
-        color: Colors.textSecondary,
-        marginBottom: 3,
-    },
-    memberSince: {
-        fontSize: 12,
-        color: Colors.textSecondary,
-    },
-    statsContainer: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginBottom: 25,
-    },
-    statCard: {
-        flex: 1,
-        backgroundColor: Colors.surface,
-        borderRadius: 12,
-        padding: 15,
-        alignItems: 'center',
-        marginHorizontal: 5,
-        elevation: 2,
-    },
-    statValue: {
-        fontSize: 20,
-        fontWeight: 'bold',
-        color: Colors.primary,
-        marginBottom: 5,
-    },
-    statLabel: {
-        fontSize: 12,
-        color: Colors.textSecondary,
-    },
-    section: {
-        marginBottom: 25,
-    },
-    sectionTitle: {
+    profileName: {
         fontSize: 18,
         fontWeight: 'bold',
-        color: Colors.text,
-        marginBottom: 15,
+        color: '#0F172A',
+        marginBottom: 2,
     },
-    profileOption: {
+    profileEmail: {
+        fontSize: 13,
+        color: '#64748B',
+        marginBottom: 3,
+    },
+    profileStatus: {
+        fontSize: 12,
+        color: '#94A3B8',
+    },
+    editIconButton: {
+        padding: 8,
+        borderRadius: 10,
+        backgroundColor: '#EEF2FF',
+    },
+    section: {
+        marginBottom: 20,
+    },
+    sectionTitle: {
+        fontSize: 17,
+        fontWeight: 'bold',
+        color: '#0F172A',
+        marginBottom: 12,
+        marginLeft: 2,
+    },
+    infoCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 16,
+        paddingVertical: 14,
+        paddingHorizontal: 16,
+        marginBottom: 10,
+        elevation: 1.5,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 4,
+        borderWidth: 1,
+        borderColor: '#F1F5F9',
+    },
+    iconContainer: {
+        width: 36,
+        height: 36,
+        borderRadius: 10,
+        backgroundColor: '#F1F5F9',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 14,
+    },
+    infoContent: {
+        flex: 1,
+    },
+    infoTitle: {
+        fontSize: 14.5,
+        fontWeight: '600',
+        color: '#1E293B',
+        marginBottom: 2,
+    },
+    infoValue: {
+        fontSize: 13,
+        color: '#64748B',
+    },
+    logoutSection: {
+        marginTop: 10,
+        marginBottom: 20,
+    },
+    logoutCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 16,
+        paddingVertical: 14,
+        borderWidth: 1.5,
+        borderColor: '#FEE2E2',
+        elevation: 1,
+        shadowColor: '#DC2626',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.06,
+        shadowRadius: 4,
+    },
+    logoutText: {
+        fontSize: 15,
+        fontWeight: 'bold',
+        color: '#DC2626',
+    },
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.5)',
+        justifyContent: 'flex-end',
+    },
+    editModalContainer: {
+        backgroundColor: '#FFFFFF',
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
+        padding: 24,
+        maxHeight: '85%',
+    },
+    modalHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        backgroundColor: Colors.surface,
-        borderRadius: 12,
-        padding: 15,
-        marginBottom: 10,
-        elevation: 2,
+        marginBottom: 20,
     },
-    optionLeft: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        flex: 1,
-    },
-    optionText: {
-        marginLeft: 15,
-        flex: 1,
-    },
-    optionTitle: {
-        fontSize: 16,
-        color: Colors.text,
-        marginBottom: 2,
-    },
-    optionSubtitle: {
-        fontSize: 12,
-        color: Colors.textSecondary,
-    },
-    logoutButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: Colors.surface,
-        borderRadius: 12,
-        padding: 15,
-        elevation: 2,
-    },
-    logoutText: {
-        fontSize: 16,
-        color: Colors.error,
+    modalTitle: {
+        fontSize: 19,
         fontWeight: 'bold',
-        marginLeft: 15,
+        color: '#0F172A',
     },
-    versionContainer: {
+    modalScroll: {
+        marginBottom: 10,
+    },
+    inputGroup: {
+        marginBottom: 16,
+    },
+    inputLabel: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: '#475569',
+        marginBottom: 6,
+    },
+    modalInput: {
+        backgroundColor: '#F8FAFC',
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+        borderRadius: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        fontSize: 15,
+        color: '#1E293B',
+    },
+    saveModalButton: {
+        backgroundColor: '#3B2896',
+        borderRadius: 14,
+        paddingVertical: 14,
         alignItems: 'center',
-        paddingVertical: 20,
+        marginTop: 10,
+        marginBottom: 24,
     },
-    versionText: {
-        fontSize: 12,
-        color: Colors.textSecondary,
+    saveModalButtonText: {
+        color: '#FFFFFF',
+        fontSize: 15,
+        fontWeight: 'bold',
     },
 });
 

@@ -1,71 +1,45 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../../constants/Colors';
-import { getRecentClients, getUpcomingDeadlines } from '../services/dashboardService';
+import { getRecentClients, getRecentPayments } from '../services/dashboardService';
 
 const RecentActivity = ({ navigation }) => {
     const [recentClients, setRecentClients] = useState([]);
-    const [upcomingDeadlines, setUpcomingDeadlines] = useState([]);
+    const [recentPayments, setRecentPayments] = useState([]);
     const [loading, setLoading] = useState(true);
 
-    useEffect(() => {
-        loadActivityData();
-    }, []);
-
-    const loadActivityData = async () => {
+    const loadActivityData = useCallback(async () => {
         try {
-            const [clients, deadlines] = await Promise.all([
+            const [clients, payments] = await Promise.all([
                 getRecentClients(),
-                getUpcomingDeadlines()
+                getRecentPayments()
             ]);
             setRecentClients(clients);
-            setUpcomingDeadlines(deadlines);
+            setRecentPayments(payments);
         } catch (error) {
             console.error('Error loading activity data:', error);
         } finally {
             setLoading(false);
         }
-    };
+    }, []);
 
-    const getStatusColor = (status) => {
+    useEffect(() => {
+        loadActivityData();
+    }, [loadActivityData]);
+
+    const getStatusStyle = (status) => {
         switch (status) {
-            case 'active':
-            case 'normal':
-                return Colors.success;
-            case 'pending':
-                return Colors.warning;
-            case 'urgent':
-                return Colors.error;
-            case 'inactive':
-                return Colors.textSecondary;
+            case 'Pagado':
+                return { bg: '#E8F5E9', text: Colors.success };
+            case 'Adelanto':
+                return { bg: '#E1F5FE', text: '#0288D1' };
+            case 'Pendiente':
+                return { bg: '#FFF8E1', text: '#F57F17' };
             default:
-                return Colors.textSecondary;
+                return { bg: '#F5F5F5', text: Colors.textSecondary };
         }
     };
-
-    const getStatusIcon = (status) => {
-        switch (status) {
-            case 'active':
-                return 'checkmark-circle';
-            case 'pending':
-                return 'time';
-            case 'urgent':
-                return 'warning';
-            case 'inactive':
-                return 'close-circle';
-            default:
-                return 'help-circle';
-        }
-    };
-
-    if (loading) {
-        return (
-            <View style={styles.container}>
-                <Text style={styles.loadingText}>Cargando actividad reciente...</Text>
-            </View>
-        );
-    }
 
     return (
         <View style={styles.container}>
@@ -74,7 +48,7 @@ const RecentActivity = ({ navigation }) => {
                 <View style={styles.sectionHeader}>
                     <Text style={styles.sectionTitle}>Clientes Recientes</Text>
                     <TouchableOpacity onPress={() => navigation.navigate('Clients')}>
-                        <Text style={styles.seeAllText}>Ver todos</Text>
+                        <Text style={styles.seeAllText}>Ver todos ({recentClients.length})</Text>
                     </TouchableOpacity>
                 </View>
                 {recentClients.length > 0 ? (
@@ -82,96 +56,99 @@ const RecentActivity = ({ navigation }) => {
                         <TouchableOpacity
                             key={client.id}
                             style={styles.activityItem}
-                            onPress={() => navigation.navigate('ClientDetails', { clientId: client.id })}
+                            onPress={() => navigation.navigate('Clients')}
                         >
                             <View style={styles.activityIcon}>
-                                <Ionicons name="person" size={20} color={Colors.primary} />
+                                <Text style={styles.avatarInitial}>{(client.name || 'C')[0]}</Text>
                             </View>
                             <View style={styles.activityContent}>
                                 <View style={styles.activityHeader}>
                                     <Text style={styles.activityTitle}>{client.name}</Text>
-                                    <View style={[styles.statusBadge, { backgroundColor: getStatusColor(client.status) }]}>
-                                        <Ionicons 
-                                            name={getStatusIcon(client.status)} 
-                                            size={10} 
-                                            color={Colors.surface} 
-                                        />
-                                        <Text style={styles.statusText}>
-                                            {client.status === 'active' ? 'Activo' : 
-                                             client.status === 'pending' ? 'Pendiente' : 'Inactivo'}
+                                    <View style={styles.clientSpendBadge}>
+                                        <Text style={styles.clientSpendText}>
+                                            ${client.totalSpent.toLocaleString()}
                                         </Text>
                                     </View>
                                 </View>
                                 <Text style={styles.activitySubtitle}>
-                                    {client.totalOrders} pedidos • ${client.totalSpent.toLocaleString()}
+                                    {client.phone ? client.phone : (client.email || 'Sin contacto')}
                                 </Text>
                                 <Text style={styles.activityDate}>
-                                    Registrado el {new Date(client.joinDate).toLocaleDateString('es-ES')}
+                                    {client.totalOrders} {client.totalOrders === 1 ? 'transacción registrada' : 'transacciones registradas'}
                                 </Text>
                             </View>
                         </TouchableOpacity>
                     ))
                 ) : (
                     <View style={styles.emptyState}>
-                        <Ionicons name="people-outline" size={48} color={Colors.textSecondary} />
-                        <Text style={styles.emptyText}>No hay clientes recientes</Text>
+                        <Ionicons name="people-outline" size={36} color={Colors.border} />
+                        <Text style={styles.emptyText}>No hay clientes registrados</Text>
+                        <TouchableOpacity
+                            style={styles.emptyButton}
+                            onPress={() => navigation.navigate('Clients')}
+                        >
+                            <Text style={styles.emptyButtonText}>Agregar Cliente</Text>
+                        </TouchableOpacity>
                     </View>
                 )}
             </View>
 
-            {/* Próximas Fechas Límite */}
+            {/* Pagos y Transacciones Recientes */}
             <View style={styles.section}>
                 <View style={styles.sectionHeader}>
-                    <Text style={styles.sectionTitle}>Próximas Entregas</Text>
-                    <TouchableOpacity onPress={() => navigation.navigate('Projects')}>
-                        <Text style={styles.seeAllText}>Ver todos</Text>
+                    <Text style={styles.sectionTitle}>Transacciones Recientes</Text>
+                    <TouchableOpacity onPress={() => navigation.navigate('Payments')}>
+                        <Text style={styles.seeAllText}>Ver todas ({recentPayments.length})</Text>
                     </TouchableOpacity>
                 </View>
-                {upcomingDeadlines.length > 0 ? (
-                    upcomingDeadlines.map((deadline) => (
-                        <TouchableOpacity
-                            key={deadline.id}
-                            style={styles.activityItem}
-                            onPress={() => navigation.navigate('ProjectDetails', { projectId: deadline.id })}
-                        >
-                            <View style={styles.activityIcon}>
-                                <Ionicons name="calendar" size={20} color={Colors.secondary} />
-                            </View>
-                            <View style={styles.activityContent}>
-                                <View style={styles.activityHeader}>
-                                    <Text style={styles.activityTitle}>{deadline.project}</Text>
-                                    <View style={[styles.statusBadge, { backgroundColor: getStatusColor(deadline.status) }]}>
-                                        <Ionicons 
-                                            name={getStatusIcon(deadline.status)} 
-                                            size={10} 
-                                            color={Colors.surface} 
-                                        />
-                                        <Text style={styles.statusText}>
-                                            {deadline.status === 'urgent' ? 'Urgente' : 'Normal'}
+                {recentPayments.length > 0 ? (
+                    recentPayments.map((payment) => {
+                        const styleInfo = getStatusStyle(payment.status);
+                        return (
+                            <TouchableOpacity
+                                key={payment.id}
+                                style={styles.activityItem}
+                                onPress={() => navigation.navigate('Payments')}
+                            >
+                                <View style={[styles.activityIcon, { backgroundColor: styleInfo.bg }]}>
+                                    <Ionicons name="cash" size={18} color={styleInfo.text} />
+                                </View>
+                                <View style={styles.activityContent}>
+                                    <View style={styles.activityHeader}>
+                                        <Text style={styles.activityTitle}>{payment.clientName || 'Cliente'}</Text>
+                                        <Text style={styles.paymentAmount}>${parseFloat(payment.amount || 0).toLocaleString()}</Text>
+                                    </View>
+                                    <View style={styles.paymentSubRow}>
+                                        <Text style={styles.activitySubtitle} numberOfLines={1}>
+                                            {payment.note || 'Sin concepto'}
                                         </Text>
+                                        <View style={[styles.statusBadge, { backgroundColor: styleInfo.bg }]}>
+                                            <Text style={[styles.statusBadgeText, { color: styleInfo.text }]}>
+                                                {payment.status}
+                                            </Text>
+                                        </View>
                                     </View>
-                                </View>
-                                <Text style={styles.activitySubtitle}>
-                                    Cliente: {deadline.clientName}
-                                </Text>
-                                <View style={styles.progressContainer}>
                                     <Text style={styles.activityDate}>
-                                        Entrega: {new Date(deadline.deadline).toLocaleDateString('es-ES')}
+                                        {new Date(payment.date).toLocaleDateString('es-ES', {
+                                            day: '2-digit',
+                                            month: 'short',
+                                            year: 'numeric'
+                                        })}
                                     </Text>
-                                    <View style={styles.progressBar}>
-                                        <View 
-                                            style={[styles.progressFill, { width: `${deadline.progress}%` }]} 
-                                        />
-                                    </View>
-                                    <Text style={styles.progressText}>{deadline.progress}% completado</Text>
                                 </View>
-                            </View>
-                        </TouchableOpacity>
-                    ))
+                            </TouchableOpacity>
+                        );
+                    })
                 ) : (
                     <View style={styles.emptyState}>
-                        <Ionicons name="calendar-outline" size={48} color={Colors.textSecondary} />
-                        <Text style={styles.emptyText}>No hay entregas próximas</Text>
+                        <Ionicons name="card-outline" size={36} color={Colors.border} />
+                        <Text style={styles.emptyText}>No hay pagos registrados</Text>
+                        <TouchableOpacity
+                            style={styles.emptyButton}
+                            onPress={() => navigation.navigate('Payments')}
+                        >
+                            <Text style={styles.emptyButtonText}>Registrar Pago</Text>
+                        </TouchableOpacity>
                     </View>
                 )}
             </View>
@@ -184,44 +161,52 @@ const styles = StyleSheet.create({
         marginBottom: 20,
     },
     section: {
-        marginBottom: 25,
+        marginBottom: 24,
     },
     sectionHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 15,
+        marginBottom: 12,
     },
     sectionTitle: {
-        fontSize: 18,
+        fontSize: 17,
         fontWeight: 'bold',
         color: Colors.text,
     },
     seeAllText: {
-        fontSize: 14,
+        fontSize: 13,
         color: Colors.primary,
-        fontWeight: '500',
+        fontWeight: '600',
     },
     activityItem: {
         flexDirection: 'row',
         backgroundColor: Colors.surface,
         borderRadius: 12,
-        padding: 15,
+        padding: 14,
         marginBottom: 10,
-        elevation: 2,
+        elevation: 1,
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 1 },
         shadowOpacity: 0.05,
-        shadowRadius: 2,
+        shadowRadius: 3,
+        borderWidth: 1,
+        borderColor: '#F0F0F0',
+        alignItems: 'center',
     },
     activityIcon: {
         width: 40,
         height: 40,
         borderRadius: 20,
-        backgroundColor: Colors.background,
+        backgroundColor: '#EDE7F6',
         justifyContent: 'center',
         alignItems: 'center',
-        marginRight: 15,
+        marginRight: 12,
+    },
+    avatarInitial: {
+        color: Colors.primary,
+        fontWeight: 'bold',
+        fontSize: 16,
     },
     activityContent: {
         flex: 1,
@@ -230,74 +215,81 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 5,
+        marginBottom: 3,
     },
     activityTitle: {
-        fontSize: 16,
+        fontSize: 15,
         fontWeight: 'bold',
         color: Colors.text,
         flex: 1,
     },
-    statusBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
+    clientSpendBadge: {
+        backgroundColor: '#E8F5E9',
         paddingHorizontal: 8,
-        paddingVertical: 4,
-        borderRadius: 12,
+        paddingVertical: 2,
+        borderRadius: 6,
     },
-    statusText: {
-        color: Colors.surface,
-        fontSize: 10,
+    clientSpendText: {
+        color: Colors.success,
+        fontSize: 12,
         fontWeight: 'bold',
-        marginLeft: 4,
+    },
+    paymentAmount: {
+        fontSize: 15,
+        fontWeight: 'bold',
+        color: Colors.text,
+    },
+    paymentSubRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 2,
     },
     activitySubtitle: {
-        fontSize: 14,
+        fontSize: 13,
         color: Colors.textSecondary,
-        marginBottom: 3,
+        flex: 1,
+        marginRight: 8,
+    },
+    statusBadge: {
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 6,
+    },
+    statusBadgeText: {
+        fontSize: 10,
+        fontWeight: 'bold',
     },
     activityDate: {
-        fontSize: 12,
-        color: Colors.textSecondary,
-    },
-    progressContainer: {
-        marginTop: 8,
-    },
-    progressBar: {
-        height: 4,
-        backgroundColor: Colors.background,
-        borderRadius: 2,
-        marginVertical: 5,
-    },
-    progressFill: {
-        height: '100%',
-        backgroundColor: Colors.primary,
-        borderRadius: 2,
-    },
-    progressText: {
         fontSize: 11,
         color: Colors.textSecondary,
     },
     emptyState: {
         backgroundColor: Colors.surface,
         borderRadius: 12,
-        padding: 30,
+        padding: 24,
         alignItems: 'center',
         justifyContent: 'center',
-        borderStyle: 'dashed',
         borderWidth: 1,
-        borderColor: Colors.border,
+        borderColor: '#E0E0E0',
+        borderStyle: 'dashed',
     },
     emptyText: {
         color: Colors.textSecondary,
-        marginTop: 10,
-        fontSize: 14,
+        marginTop: 8,
+        fontSize: 13,
     },
-    loadingText: {
-        textAlign: 'center',
-        color: Colors.textSecondary,
-        fontSize: 16,
-        padding: 20,
+    emptyButton: {
+        marginTop: 10,
+        backgroundColor: Colors.primary,
+        paddingHorizontal: 14,
+        paddingVertical: 6,
+        borderRadius: 8,
+    },
+    emptyButtonText: {
+        color: Colors.surface,
+        fontSize: 12,
+        fontWeight: '600',
     },
 });
 

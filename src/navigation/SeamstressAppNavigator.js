@@ -18,7 +18,6 @@ import AddPaymentScreen from '../Seamstress/AddPaymentScreen';
 import FabricAIScreen from '../Seamstress/FabricAIScreen';
 import SeamstressChatScreen from '../Seamstress/SeamstressChatScreen';
 import SeamstressChatListScreen from '../Seamstress/SeamstressChatListScreen';
-import SeamstressOwnProfileScreen from '../Seamstress/SeamstressOwnProfileScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -49,14 +48,42 @@ const SeamstressTabNavigator = () => {
                 },
                 tabBarActiveTintColor: Colors.primary,
                 tabBarInactiveTintColor: 'gray',
+                tabBarLabelStyle: {
+                    fontSize: 11,
+                    fontWeight: '600',
+                },
             })}
         >
-            <Tab.Screen name="Dashboard" component={DashboardScreen} />
-            <Tab.Screen name="Clients" component={SeamstressClientsScreen} />
-            <Tab.Screen name="Patterns" component={SeamstressPatternsScreen} />
-            <Tab.Screen name="Payments" component={SeamstressPaymentsScreen} />
-            <Tab.Screen name="Chat" component={SeamstressChatListScreen} />
-            <Tab.Screen name="Profile" component={SeamstressOwnProfileScreen} />
+            <Tab.Screen 
+                name="Dashboard" 
+                component={DashboardScreen} 
+                options={{ title: 'Inicio', tabBarLabel: 'Inicio' }} 
+            />
+            <Tab.Screen 
+                name="Clients" 
+                component={SeamstressClientsScreen} 
+                options={{ title: 'Clientes', tabBarLabel: 'Clientes' }} 
+            />
+            <Tab.Screen 
+                name="Patterns" 
+                component={SeamstressPatternsScreen} 
+                options={{ title: 'Patrones', tabBarLabel: 'Patrones' }} 
+            />
+            <Tab.Screen 
+                name="Payments" 
+                component={SeamstressPaymentsScreen} 
+                options={{ title: 'Pagos', tabBarLabel: 'Pagos' }} 
+            />
+            <Tab.Screen 
+                name="Chat" 
+                component={SeamstressChatListScreen} 
+                options={{ title: 'Mensajes', tabBarLabel: 'Mensajes' }} 
+            />
+            <Tab.Screen 
+                name="Profile" 
+                component={SeamstressProfileScreen} 
+                options={{ title: 'Perfil', tabBarLabel: 'Perfil' }} 
+            />
         </Tab.Navigator>
     );
 };

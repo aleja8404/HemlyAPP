@@ -4,7 +4,7 @@ import { Colors } from '../constants/Colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-// import { PatternService } from '../services/PatternService';
+import { PatternService } from '../services/PatternService';
 
 const SeamstressPatternsScreen = ({ navigation }) => {
     const [patterns, setPatterns] = useState([]);
@@ -13,11 +13,15 @@ const SeamstressPatternsScreen = ({ navigation }) => {
     const [refreshing, setRefreshing] = useState(false);
 
     const loadPatterns = async () => {
-        // const data = await PatternService.getPatterns();
-        const data = []; // Mock data for now
-        setPatterns(data);
-        setFilteredPatterns(data);
-        setRefreshing(false);
+        try {
+            const data = await PatternService.getPatterns();
+            setPatterns(data);
+            setFilteredPatterns(data);
+        } catch (e) {
+            console.error('Error cargando moldes:', e);
+        } finally {
+            setRefreshing(false);
+        }
     };
 
     useFocusEffect(
@@ -34,8 +38,8 @@ const SeamstressPatternsScreen = ({ navigation }) => {
         }
         const lower = text.toLowerCase();
         const filtered = patterns.filter(p =>
-            p.name.toLowerCase().includes(lower) ||
-            p.type.toLowerCase().includes(lower)
+            (p.name || '').toLowerCase().includes(lower) ||
+            (p.type || '').toLowerCase().includes(lower)
         );
         setFilteredPatterns(filtered);
     };
@@ -46,7 +50,7 @@ const SeamstressPatternsScreen = ({ navigation }) => {
     };
 
     const renderItem = ({ item }) => (
-        <TouchableOpacity style={styles.card} onPress={() => { /* View details later */ }}>
+        <TouchableOpacity style={styles.card} onPress={() => { /* Detalle */ }}>
             {item.imageUri ? (
                 <Image source={{ uri: item.imageUri }} style={styles.cardImage} />
             ) : (
@@ -67,7 +71,7 @@ const SeamstressPatternsScreen = ({ navigation }) => {
     return (
         <SafeAreaView style={styles.container}>
             <View style={styles.header}>
-                <Text style={styles.title}>Biblioteca de Moldes</Text>
+                <Text style={styles.title}>Biblioteca de Patrones</Text>
                 <TouchableOpacity
                     style={styles.addButton}
                     onPress={() => navigation.navigate('AddPattern', { onGoBack: loadPatterns })}
@@ -80,9 +84,10 @@ const SeamstressPatternsScreen = ({ navigation }) => {
                 <Ionicons name="search" size={20} color={Colors.textSecondary} style={styles.searchIcon} />
                 <TextInput
                     style={styles.searchInput}
-                    placeholder="Buscar moldes..."
+                    placeholder="Buscar patrones o moldes..."
                     value={search}
                     onChangeText={handleSearch}
+                    placeholderTextColor={Colors.textSecondary}
                 />
             </View>
 
@@ -91,13 +96,23 @@ const SeamstressPatternsScreen = ({ navigation }) => {
                 keyExtractor={(item) => item.id}
                 renderItem={renderItem}
                 contentContainerStyle={styles.listContent}
-                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[Colors.primary]} />}
                 ListEmptyComponent={
                     <View style={styles.emptyContainer}>
                         <Ionicons name="folder-open-outline" size={64} color={Colors.border} />
-                        <Text style={styles.emptyText}>
-                            {search ? 'No se encontraron moldes' : 'No hay moldes guardados'}
+                        <Text style={styles.emptyTitle}>
+                            {search ? 'No se encontraron patrones' : 'No hay patrones guardados'}
                         </Text>
+                        <Text style={styles.emptySubtitle}>
+                            Crea y guarda patrones con medidas y fotos para tus confecciones.
+                        </Text>
+                        <TouchableOpacity
+                            style={styles.emptyButton}
+                            onPress={() => navigation.navigate('AddPattern', { onGoBack: loadPatterns })}
+                        >
+                            <Ionicons name="add" size={20} color={Colors.surface} style={{ marginRight: 6 }} />
+                            <Text style={styles.emptyButtonText}>Nuevo Patrón</Text>
+                        </TouchableOpacity>
                     </View>
                 }
             />
@@ -111,62 +126,72 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.background,
     },
     header: {
-        padding: 20,
-        paddingBottom: 10,
+        paddingHorizontal: 20,
+        paddingVertical: 16,
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
+        backgroundColor: Colors.surface,
+        borderBottomWidth: 1,
+        borderBottomColor: Colors.border,
     },
     title: {
-        fontSize: 24,
+        fontSize: 20,
         fontWeight: 'bold',
         color: Colors.text,
     },
     addButton: {
         backgroundColor: Colors.primary,
-        width: 44,
-        height: 44,
-        borderRadius: 22,
+        width: 38,
+        height: 38,
+        borderRadius: 19,
         justifyContent: 'center',
         alignItems: 'center',
-        elevation: 4,
+        elevation: 3,
     },
     searchContainer: {
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: Colors.surface,
-        marginHorizontal: 20,
-        marginBottom: 10,
-        paddingHorizontal: 12,
+        marginHorizontal: 16,
+        marginVertical: 12,
+        paddingHorizontal: 14,
         borderRadius: 12,
         height: 46,
         borderWidth: 1,
-        borderColor: Colors.border,
+        borderColor: '#EFEFEF',
     },
     searchIcon: {
         marginRight: 8,
     },
     searchInput: {
         flex: 1,
-        fontSize: 16,
+        fontSize: 15,
         color: Colors.text,
     },
     listContent: {
-        padding: 20,
+        paddingHorizontal: 16,
+        paddingBottom: 20,
     },
     card: {
         flexDirection: 'row',
         backgroundColor: Colors.surface,
         borderRadius: 12,
-        marginBottom: 16,
+        marginBottom: 12,
         overflow: 'hidden',
         elevation: 2,
-        height: 120,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.08,
+        shadowRadius: 3,
+        height: 100,
+        borderWidth: 1,
+        borderColor: '#F0F0F0',
     },
     cardImage: {
-        width: 100,
+        width: 90,
         height: '100%',
-        backgroundColor: Colors.textSecondary,
+        backgroundColor: '#E0E0E0',
     },
     placeholderImage: {
         alignItems: 'center',
@@ -179,30 +204,54 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     name: {
-        fontSize: 18,
+        fontSize: 16,
         fontWeight: 'bold',
         color: Colors.text,
-        marginBottom: 4,
+        marginBottom: 2,
     },
     type: {
-        fontSize: 14,
+        fontSize: 13,
         fontWeight: '600',
         color: Colors.primary,
-        marginBottom: 8,
+        marginBottom: 4,
     },
     materials: {
-        fontSize: 13,
+        fontSize: 12,
         color: Colors.textSecondary,
     },
     emptyContainer: {
         alignItems: 'center',
         justifyContent: 'center',
         paddingTop: 60,
+        paddingHorizontal: 30,
     },
-    emptyText: {
-        color: Colors.textSecondary,
-        fontSize: 16,
+    emptyTitle: {
+        fontSize: 17,
+        fontWeight: 'bold',
+        color: Colors.text,
         marginTop: 16,
+    },
+    emptySubtitle: {
+        fontSize: 13,
+        color: Colors.textSecondary,
+        textAlign: 'center',
+        marginTop: 6,
+        lineHeight: 18,
+    },
+    emptyButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: Colors.primary,
+        paddingHorizontal: 18,
+        paddingVertical: 10,
+        borderRadius: 20,
+        marginTop: 18,
+        elevation: 2,
+    },
+    emptyButtonText: {
+        color: Colors.surface,
+        fontSize: 14,
+        fontWeight: 'bold',
     },
 });
 

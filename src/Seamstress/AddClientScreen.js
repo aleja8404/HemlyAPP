@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { Colors } from '../constants/Colors';
 import { ClientService } from '../services/ClientService';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -9,30 +9,32 @@ const AddClientScreen = ({ navigation, route }) => {
     const [name, setName] = useState('');
     const [phone, setPhone] = useState('');
     const [email, setEmail] = useState('');
+    const [address, setAddress] = useState('');
     const [notes, setNotes] = useState('');
     const [saving, setSaving] = useState(false);
 
     const handleSave = async () => {
         if (!name.trim()) {
-            Alert.alert('Error', 'El nombre es obligatorio');
+            Alert.alert('Campo Requerido', 'Por favor ingresa el nombre del cliente.');
             return;
         }
 
         setSaving(true);
         try {
             await ClientService.addClient({
-                name,
-                phone,
-                email,
-                notes
+                name: name.trim(),
+                phone: phone.trim(),
+                email: email.trim(),
+                address: address.trim(),
+                notes: notes.trim(),
             });
-            // Notify previous screen to refresh
+
             if (route.params?.onGoBack) {
                 route.params.onGoBack();
             }
             navigation.goBack();
         } catch (e) {
-            Alert.alert('Error', 'No se pudo guardar el cliente');
+            Alert.alert('Error', 'No se pudo guardar el cliente. Intenta nuevamente.');
         } finally {
             setSaving(false);
         }
@@ -41,7 +43,7 @@ const AddClientScreen = ({ navigation, route }) => {
     return (
         <SafeAreaView style={styles.container}>
             <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
                 style={{ flex: 1 }}
             >
                 <View style={styles.header}>
@@ -52,14 +54,15 @@ const AddClientScreen = ({ navigation, route }) => {
                     <View style={{ width: 24 }} />
                 </View>
 
-                <ScrollView contentContainerStyle={styles.content}>
+                <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Nombre Completo *</Text>
                         <TextInput
                             style={styles.input}
                             value={name}
                             onChangeText={setName}
-                            placeholder="Ej. María Pérez"
+                            placeholder="Ej. María Gómez"
+                            placeholderTextColor="#94A3B8"
                         />
                     </View>
 
@@ -70,6 +73,7 @@ const AddClientScreen = ({ navigation, route }) => {
                             value={phone}
                             onChangeText={setPhone}
                             placeholder="Ej. 300 123 4567"
+                            placeholderTextColor="#94A3B8"
                             keyboardType="phone-pad"
                         />
                     </View>
@@ -81,18 +85,31 @@ const AddClientScreen = ({ navigation, route }) => {
                             value={email}
                             onChangeText={setEmail}
                             placeholder="Ej. maria@email.com"
+                            placeholderTextColor="#94A3B8"
                             keyboardType="email-address"
                             autoCapitalize="none"
                         />
                     </View>
 
                     <View style={styles.inputGroup}>
-                        <Text style={styles.label}>Notas</Text>
+                        <Text style={styles.label}>Dirección / Ciudad</Text>
+                        <TextInput
+                            style={styles.input}
+                            value={address}
+                            onChangeText={setAddress}
+                            placeholder="Ej. Calle 100 # 15-20, Bogotá"
+                            placeholderTextColor="#94A3B8"
+                        />
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.label}>Notas y Medidas Especiales</Text>
                         <TextInput
                             style={[styles.input, styles.textArea]}
                             value={notes}
                             onChangeText={setNotes}
-                            placeholder="Preferencias, medidas especiales, etc."
+                            placeholder="Preferencias, tipo de prendas, medidas, etc."
+                            placeholderTextColor="#94A3B8"
                             multiline
                             numberOfLines={4}
                             textAlignVertical="top"
@@ -103,8 +120,13 @@ const AddClientScreen = ({ navigation, route }) => {
                         style={[styles.saveButton, saving && styles.disabledButton]}
                         onPress={handleSave}
                         disabled={saving}
+                        activeOpacity={0.85}
                     >
-                        <Text style={styles.saveButtonText}>{saving ? 'Guardando...' : 'Guardar Cliente'}</Text>
+                        {saving ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                            <Text style={styles.saveButtonText}>Guardar Cliente</Text>
+                        )}
                     </TouchableOpacity>
                 </ScrollView>
             </KeyboardAvoidingView>

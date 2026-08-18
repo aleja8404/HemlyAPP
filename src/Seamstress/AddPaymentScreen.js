@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert,
 import { Colors } from '../constants/Colors';
 import { PaymentService } from '../services/PaymentService';
 import { ClientService } from '../services/ClientService';
+import { OrderService } from '../services/OrderService';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -35,13 +36,27 @@ const AddPaymentScreen = ({ navigation, route }) => {
 
         setSaving(true);
         try {
+            const selectedClient = clients.find(c => c.id === selectedClientId);
             await PaymentService.addPayment({
                 clientId: selectedClientId,
                 amount,
                 note,
                 status,
-                clientName: clients.find(c => c.id === selectedClientId)?.name
+                clientName: selectedClient?.name || 'Cliente'
             });
+
+            await OrderService.addOrder({
+                clientId: selectedClientId,
+                clientName: selectedClient?.name || 'Cliente',
+                clientEmail: selectedClient?.email || '',
+                clientPhone: selectedClient?.phone || '',
+                item: note || 'Confección a Medida',
+                description: `Servicio de confección/arreglo registrado por el taller.`,
+                price: `$${Number(amount).toLocaleString('es-CO')}`,
+                status: status === 'Pagado' ? 'En progreso' : 'Pendiente',
+                progress: status === 'Pagado' ? 40 : 15,
+            });
+
             if (route.params?.onGoBack) {
                 route.params.onGoBack();
             }

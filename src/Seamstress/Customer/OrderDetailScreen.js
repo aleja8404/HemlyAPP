@@ -1,116 +1,101 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../../constants/Colors';
 import { useAuth } from '../../context/AuthContext';
+import { OrderService } from '../../services/OrderService';
 
 const OrderDetailScreen = ({ navigation, route }) => {
-    const { orderId } = route.params;
+    const { orderId } = route.params || {};
     const { user } = useAuth();
     const [order, setOrder] = useState(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        // Mock order data
-        const mockOrder = {
-            id: orderId,
-            seamstress: {
-                id: 1,
-                name: 'Modas Elena',
-                phone: '+57 300 123 4567',
-                email: 'elena@modas.com',
-                rating: 4.8,
-                avatar: null,
-            },
-            item: 'Vestido de gala',
-            description: 'Vestido largo color azul marino para evento formal. Diseño elegante con escote en V y mangas largas de tul.',
-            status: 'En progreso',
-            progress: 60,
-            startDate: '2024-01-15',
-            estimatedDelivery: '2024-01-25',
-            actualDelivery: null,
-            price: '$150.000',
-            advancePayment: '$50.000',
-            remainingPayment: '$100.000',
-            measurements: {
-                taken: true,
-                date: '2024-01-16',
-                available: true,
-                details: {
-                    bust: '90cm',
-                    waist: '70cm',
-                    hips: '95cm',
-                    length: '150cm',
-                    shoulders: '38cm',
+        const fetchOrder = async () => {
+            try {
+                const found = await OrderService.getOrderById(orderId);
+                if (found) {
+                    setOrder({
+                        ...found,
+                        seamstress: {
+                            id: found.seamstressId || 'seamstress_bernarda',
+                            name: found.seamstressName || 'Taller de Costura',
+                            phone: found.seamstressPhone || '+57 300 123 4567',
+                            email: found.seamstressEmail || '',
+                            rating: 4.9,
+                        },
+                        price: found.price || '$0',
+                        startDate: found.startDate || '',
+                        estimatedDelivery: found.estimatedDelivery || '',
+                        updates: found.updates || [
+                            {
+                                date: found.startDate || new Date().toISOString().split('T')[0],
+                                message: 'Pedido registrado por la modista'
+                            }
+                        ]
+                    });
                 }
-            },
-            updates: [
-                { 
-                    date: '2024-01-16', 
-                    time: '10:30 AM',
-                    message: 'Medidas tomadas correctamente',
-                    type: 'measurement'
-                },
-                { 
-                    date: '2024-01-18', 
-                    time: '2:15 PM',
-                    message: 'Comenzando con el corte del tejido',
-                    type: 'progress'
-                },
-                { 
-                    date: '2024-01-20', 
-                    time: '4:45 PM',
-                    message: 'Confección en progreso - 60% completado',
-                    type: 'progress'
-                },
-            ],
-            images: [
-                'https://example.com/design1.jpg',
-                'https://example.com/progress1.jpg',
-            ]
+            } catch (e) {
+                console.error('Error cargando detalle de pedido:', e);
+            } finally {
+                setLoading(false);
+            }
         };
 
-        setOrder(mockOrder);
-        setLoading(false);
+        if (orderId) {
+            fetchOrder();
+        } else {
+            setLoading(false);
+        }
     }, [orderId]);
 
     const getStatusColor = (status) => {
         switch (status) {
-            case 'Completado': return Colors.success;
-            case 'En progreso': return Colors.warning;
-            case 'Pendiente': return Colors.textSecondary;
-            default: return Colors.textSecondary;
+            case 'Completado':
+            case 'Entregado':
+                return '#10B981';
+            case 'En progreso':
+            case 'Confección lista':
+                return '#F59E0B';
+            case 'Pendiente':
+            default:
+                return '#64748B';
         }
     };
 
     const getStatusIcon = (status) => {
         switch (status) {
-            case 'Completado': return 'checkmark-circle';
-            case 'En progreso': return 'time';
-            case 'Pendiente': return 'hourglass';
-            default: return 'help-circle';
+            case 'Completado':
+            case 'Entregado':
+                return 'checkmark-circle';
+            case 'En progreso':
+            case 'Confección lista':
+                return 'time';
+            case 'Pendiente':
+            default:
+                return 'hourglass';
         }
     };
 
     const handleCallSeamstress = () => {
         if (order?.seamstress?.phone) {
-            Linking.openURL(`tel:${order.seamstress.phone}`);
+            Linking.openURL(`tel:${order.seamstress.phone.replace(/\s+/g, '')}`);
         }
     };
 
     const handleMessageSeamstress = () => {
         navigation.navigate('ChatScreen', {
-            seamstressId: order.seamstress.id,
-            seamstressName: order.seamstress.name,
-            orderId: order.id
+            seamstressId: order?.seamstress?.id,
+            seamstressName: order?.seamstress?.name || order?.seamstressName,
+            seamstressPhone: order?.seamstress?.phone,
+            orderId: order?.id
         });
     };
 
     const handleViewMeasurements = () => {
-        if (order.measurements.available) {
-            navigation.navigate('Measurements', { orderId: order.id });
-        }
+        navigation.navigate('Measurements', { orderId: order?.id });
     };
 
     if (loading) {

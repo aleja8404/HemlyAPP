@@ -1,85 +1,83 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { Colors } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
+import { ChatService } from '../services/ChatService';
 
 const SeamstressChatListScreen = ({ navigation }) => {
     const { user } = useAuth();
     const [conversations, setConversations] = useState([]);
     const [searchText, setSearchText] = useState('');
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
 
+    const loadConversations = useCallback(async () => {
+        try {
+            const data = await ChatService.getConversations('seamstress', user);
+            setConversations(data);
+        } catch (e) {
+            console.error('Error cargando conversaciones de modista:', e);
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
+        }
+    }, [user]);
+
+    useFocusEffect(
+        useCallback(() => {
+            loadConversations();
+        }, [loadConversations])
+    );
+
+    // Escuchar nuevas conversaciones en tiempo real
     useEffect(() => {
-        // Mock conversations data from the Seamstress perspective
-        setConversations([
-            {
-                id: 1,
-                client: {
-                    id: 101,
-                    name: 'Carolina M.',
-                    avatar: null,
-                },
-                lastMessage: 'Tu vestido estará listo el viernes',
-                timestamp: '10:30 AM',
-                unreadCount: 0,
-                isActive: true,
-            },
-            {
-                id: 2,
-                client: {
-                    id: 102,
-                    name: 'Laura P.',
-                    avatar: null,
-                },
-                lastMessage: '¿Podemos agendar una cita para tomar medidas?',
-                timestamp: 'Ayer',
-                unreadCount: 1,
-                isActive: true,
-            },
-            {
-                id: 3,
-                client: {
-                    id: 103,
-                    name: 'Sofía R.',
-                    avatar: null,
-                },
-                lastMessage: 'Las alteraciones están completas',
-                timestamp: 'Lun',
-                unreadCount: 0,
-                isActive: false,
-            },
-        ]);
-    }, []);
+        const unsubscribe = ChatService.subscribeToConversations(() => {
+            loadConversations();
+        });
+        return () => {
+            unsubscribe();
+        };
+    }, [loadConversations]);
 
-    const filteredConversations = conversations.filter(conv =>
-        conv.client.name.toLowerCase().includes(searchText.toLowerCase())
+    const onRefresh = () => {
+        setRefreshing(true);
+        loadConversations();
+    };
+
+    const filteredConversations = conversations.filter((conv) =>
+        (conv.clientName || 'Cliente').toLowerCase().includes(searchText.toLowerCase()) ||
+        (conv.lastMessage || '').toLowerCase().includes(searchText.toLowerCase())
     );
 
     const renderConversation = ({ item }) => (
-        <TouchableOpacity 
+        <TouchableOpacity
             style={styles.conversationItem}
-            onPress={() => navigation.navigate('Chat', { 
-                clientId: item.client.id,
-                clientName: item.client.name,
-                conversationId: item.id 
-            })}
+            onPress={() =>
+                navigation.navigate('ChatScreen', {
+                    clientId: item.clientId,
+                    clientName: item.clientName || 'Cliente',
+                    conversationId: item.id,
+                })
+            }
         >
             <View style={styles.avatarContainer}>
                 <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{item.client.name[0]}</Text>
+                    <Text style={styles.avatarText}>{(item.clientName || 'C')[0].toUpperCase()}</Text>
                 </View>
-                {item.isActive && <View style={styles.activeIndicator} />}
+                <View style={styles.activeIndicator} />
             </View>
-            
+
             <View style={styles.conversationContent}>
                 <View style={styles.conversationHeader}>
-                    <Text style={styles.clientName}>{item.client.name}</Text>
-                    <Text style={styles.timestamp}>{item.timestamp}</Text>
+                    <Text style={styles.clientName}>{item.clientName || 'Cliente'}</Text>
+                    <Text style={styles.timestamp}>{item.lastMessageTime || ''}</Text>
                 </View>
                 <View style={styles.messageContainer}>
                     <Text style={styles.lastMessage} numberOfLines={1}>
-                        {item.lastMessage}
+                        {item.lastMessage || 'Conversación iniciada'}
                     </Text>
                     {item.unreadCount > 0 && (
                         <View style={styles.unreadBadge}>
@@ -94,7 +92,7 @@ const SeamstressChatListScreen = ({ navigation }) => {
     return (
         <SafeAreaView style={styles.container}>
             <View style={styles.header}>
-                <Text style={styles.headerTitle}>Mensajes de Clientes</Text>
+                <Text style={styles.headerTitle}>Mensajes con Clientes</Text>
             </View>
 
             <View style={styles.searchContainer}>
@@ -110,22 +108,29 @@ const SeamstressChatListScreen = ({ navigation }) => {
                 </View>
             </View>
 
-            <FlatList
-                data={filteredConversations}
-                renderItem={renderConversation}
-                keyExtractor={(item) => item.id.toString()}
-                style={styles.conversationsList}
-                showsVerticalScrollIndicator={false}
-                ListEmptyComponent={() => (
-                    <View style={styles.emptyContainer}>
-                        <Ionicons name="chatbubbles-outline" size={48} color={Colors.textSecondary} />
-                        <Text style={styles.emptyText}>No tienes mensajes</Text>
-                        <Text style={styles.emptySubtext}>
-                            Tus mensajes con clientes aparecerán aquí
-                        </Text>
-                    </View>
-                )}
-            />
+            {loading && !refreshing ? (
+                <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="large" color={Colors.primary} />
+                </View>
+            ) : (
+                <FlatList
+                    data={filteredConversations}
+                    renderItem={renderConversation}
+                    keyExtractor={(item) => item.id.toString()}
+                    style={styles.conversationsList}
+                    showsVerticalScrollIndicator={false}
+                    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[Colors.primary]} />}
+                    ListEmptyComponent={() => (
+                        <View style={styles.emptyContainer}>
+                            <Ionicons name="chatbubbles-outline" size={48} color={Colors.border} />
+                            <Text style={styles.emptyText}>No tienes mensajes aún</Text>
+                            <Text style={styles.emptySubtext}>
+                                Cuando los clientes te escriban o inicies un chat, aparecerán aquí en tiempo real.
+                            </Text>
+                        </View>
+                    )}
+                />
+            )}
         </SafeAreaView>
     );
 };
@@ -151,6 +156,8 @@ const styles = StyleSheet.create({
         paddingHorizontal: 20,
         paddingVertical: 12,
         backgroundColor: Colors.surface,
+        borderBottomWidth: 1,
+        borderBottomColor: '#F0F0F0',
     },
     searchInputContainer: {
         flexDirection: 'row',
@@ -165,47 +172,48 @@ const styles = StyleSheet.create({
     },
     searchInput: {
         flex: 1,
-        fontSize: 16,
+        fontSize: 15,
         color: Colors.text,
     },
     conversationsList: {
         flex: 1,
-        backgroundColor: Colors.surface,
     },
     conversationItem: {
         flexDirection: 'row',
-        paddingVertical: 16,
+        paddingVertical: 14,
         paddingHorizontal: 20,
         borderBottomWidth: 1,
-        borderBottomColor: Colors.border,
+        borderBottomColor: '#F0F0F0',
+        backgroundColor: Colors.surface,
+        alignItems: 'center',
     },
     avatarContainer: {
-        marginRight: 16,
+        marginRight: 14,
         position: 'relative',
     },
     avatar: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: Colors.secondary,
+        width: 46,
+        height: 46,
+        borderRadius: 23,
+        backgroundColor: Colors.primary,
         justifyContent: 'center',
         alignItems: 'center',
     },
     avatarText: {
-        fontSize: 20,
+        fontSize: 18,
         fontWeight: 'bold',
-        color: Colors.text,
+        color: Colors.surface,
     },
     activeIndicator: {
         position: 'absolute',
-        bottom: 2,
-        right: 2,
+        bottom: 1,
+        right: 1,
         width: 12,
         height: 12,
         borderRadius: 6,
         backgroundColor: Colors.success,
         borderWidth: 2,
-        borderColor: Colors.background,
+        borderColor: Colors.surface,
     },
     conversationContent: {
         flex: 1,
@@ -218,12 +226,12 @@ const styles = StyleSheet.create({
         marginBottom: 4,
     },
     clientName: {
-        fontSize: 16,
+        fontSize: 15,
         fontWeight: '600',
         color: Colors.text,
     },
     timestamp: {
-        fontSize: 12,
+        fontSize: 11,
         color: Colors.textSecondary,
     },
     messageContainer: {
@@ -233,41 +241,48 @@ const styles = StyleSheet.create({
     },
     lastMessage: {
         flex: 1,
-        fontSize: 14,
+        fontSize: 13,
         color: Colors.textSecondary,
         marginRight: 8,
     },
     unreadBadge: {
         backgroundColor: Colors.primary,
         borderRadius: 10,
-        minWidth: 20,
-        height: 20,
+        minWidth: 18,
+        height: 18,
         justifyContent: 'center',
         alignItems: 'center',
-        paddingHorizontal: 6,
+        paddingHorizontal: 5,
     },
     unreadCount: {
-        fontSize: 12,
+        fontSize: 10,
         fontWeight: 'bold',
         color: Colors.surface,
+    },
+    loadingContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     emptyContainer: {
         flex: 1,
         justifyContent: 'center',
         alignItems: 'center',
-        paddingTop: 100,
+        paddingTop: 80,
+        paddingHorizontal: 30,
     },
     emptyText: {
-        fontSize: 18,
+        fontSize: 16,
         fontWeight: '600',
-        color: Colors.textSecondary,
-        marginTop: 16,
+        color: Colors.text,
+        marginTop: 14,
     },
     emptySubtext: {
-        fontSize: 14,
+        fontSize: 13,
         color: Colors.textSecondary,
-        marginTop: 8,
+        marginTop: 6,
         textAlign: 'center',
+        lineHeight: 18,
     },
 });
 

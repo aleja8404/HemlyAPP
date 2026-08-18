@@ -15,7 +15,6 @@ import CustomerProfileScreen from '../Seamstress/Customer/CustomerProfileScreen'
 import OrderDetailScreen from '../Seamstress/Customer/OrderDetailScreen';
 import ChatScreen from '../screens/Map/ChatScreen';
 import MeasurementsScreen from '../Seamstress/Customer/MeasurementsScreen';
-import SeamstressProfileScreen from '../Seamstress/SeamstressProfileScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -44,13 +43,37 @@ const CustomerTabNavigator = () => {
                 },
                 tabBarActiveTintColor: Colors.primary,
                 tabBarInactiveTintColor: 'gray',
+                tabBarLabelStyle: {
+                    fontSize: 11,
+                    fontWeight: '600',
+                },
             })}
         >
-            <Tab.Screen name="Dashboard" component={CustomerDashboardScreen} />
-            <Tab.Screen name="Map" component={Platform.OS === 'web' ? WebMapScreen : MapScreen} />
-            <Tab.Screen name="Orders" component={OrdersScreen} />
-            <Tab.Screen name="Chat" component={ChatListScreen} />
-            <Tab.Screen name="Profile" component={CustomerProfileScreen} />
+            <Tab.Screen 
+                name="Dashboard" 
+                component={CustomerDashboardScreen} 
+                options={{ title: 'Inicio', tabBarLabel: 'Inicio' }} 
+            />
+            <Tab.Screen 
+                name="Map" 
+                component={Platform.OS === 'web' ? WebMapScreen : MapScreen} 
+                options={{ title: 'Modistas', tabBarLabel: 'Modistas' }} 
+            />
+            <Tab.Screen 
+                name="Orders" 
+                component={OrdersScreen} 
+                options={{ title: 'Pedidos', tabBarLabel: 'Pedidos' }} 
+            />
+            <Tab.Screen 
+                name="Chat" 
+                component={ChatListScreen} 
+                options={{ title: 'Mensajes', tabBarLabel: 'Mensajes' }} 
+            />
+            <Tab.Screen 
+                name="Profile" 
+                component={CustomerProfileScreen} 
+                options={{ title: 'Perfil', tabBarLabel: 'Perfil' }} 
+            />
         </Tab.Navigator>
     );
 };
@@ -62,7 +85,6 @@ const CustomerAppNavigator = () => {
             <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
             <Stack.Screen name="ChatScreen" component={ChatScreen} />
             <Stack.Screen name="Measurements" component={MeasurementsScreen} />
-            <Stack.Screen name="SeamstressProfile" component={SeamstressProfileScreen} />
         </Stack.Navigator>
     );
 };

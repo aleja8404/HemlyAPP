@@ -1,112 +1,118 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking } from 'react-native';
-import { Colors } from '../../constants/Colors';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { Colors } from '../../constants/Colors';
+import { useAuth } from '../../context/AuthContext';
+import { OrderService } from '../../services/OrderService';
 
 const OrderDetailScreen = ({ route, navigation }) => {
-    const { orderId } = route.params;
-    const [selectedImage, setSelectedImage] = useState(0);
+    const { orderId } = route.params || {};
+    const { user } = useAuth();
+    const [order, setOrder] = useState(null);
+    const [loading, setLoading] = useState(true);
 
-    // Datos simulados del pedido
-    const order = {
-        id: orderId,
-        description: 'Vestido de gala personalizado',
-        status: 'in-progress',
-        price: 2500,
-        advancePayment: 1000,
-        remainingPayment: 1500,
-        orderDate: '15/06/2024',
-        estimatedDelivery: '30/06/2024',
-        seamstress: {
-            name: 'María García',
-            phone: '+1234567890',
-            email: 'maria@email.com',
-            rating: 4.8,
-            avatar: 'MG'
-        },
-        measurements: {
-            bust: '90cm',
-            waist: '70cm',
-            hips: '95cm',
-            length: '150cm'
-        },
-        images: [
-            'https://via.placeholder.com/300',
-            'https://via.placeholder.com/300',
-            'https://via.placeholder.com/300'
-        ],
-        updates: [
-            {
-                date: '20/06/2024',
-                time: '10:30 AM',
-                message: 'He comenzado con el corte del tejido principal',
-                type: 'progress'
-            },
-            {
-                date: '18/06/2024',
-                time: '2:15 PM',
-                message: 'Medidas confirmadas y aprobadas',
-                type: 'info'
-            },
-            {
-                date: '15/06/2024',
-                time: '5:00 PM',
-                message: 'Pedido recibido y confirmado',
-                type: 'success'
+    useEffect(() => {
+        const fetchOrder = async () => {
+            try {
+                const found = await OrderService.getOrderById(orderId);
+                if (found) {
+                    setOrder({
+                        ...found,
+                        seamstress: {
+                            id: found.seamstressId || 'seamstress_bernarda',
+                            name: found.seamstressName || 'Taller de Costura',
+                            phone: found.seamstressPhone || '+57 300 123 4567',
+                            email: found.seamstressEmail || '',
+                            rating: 4.9,
+                        },
+                        price: found.price || '$0',
+                        startDate: found.startDate || '',
+                        estimatedDelivery: found.estimatedDelivery || '',
+                        updates: found.updates || [
+                            {
+                                date: found.startDate || new Date().toISOString().split('T')[0],
+                                message: 'Pedido registrado por la modista'
+                            }
+                        ]
+                    });
+                }
+            } catch (e) {
+                console.error('Error cargando detalle de pedido:', e);
+            } finally {
+                setLoading(false);
             }
-        ]
-    };
+        };
+
+        if (orderId) {
+            fetchOrder();
+        } else {
+            setLoading(false);
+        }
+    }, [orderId]);
 
     const getStatusColor = (status) => {
         switch (status) {
-            case 'completed': return Colors.success;
-            case 'in-progress': return Colors.warning;
-            case 'pending': return Colors.textSecondary;
-            case 'cancelled': return Colors.error;
-            default: return Colors.text;
+            case 'Completado':
+            case 'Entregado':
+                return '#10B981';
+            case 'En progreso':
+            case 'Confección lista':
+                return '#F59E0B';
+            case 'Pendiente':
+            default:
+                return '#64748B';
         }
     };
 
-    const getStatusText = (status) => {
+    const getStatusIcon = (status) => {
         switch (status) {
-            case 'completed': return 'Completado';
-            case 'in-progress': return 'En Progreso';
-            case 'pending': return 'Pendiente';
-            case 'cancelled': return 'Cancelado';
-            default: return status;
+            case 'Completado':
+            case 'Entregado':
+                return 'checkmark-circle';
+            case 'En progreso':
+            case 'Confección lista':
+                return 'time';
+            case 'Pendiente':
+            default:
+                return 'hourglass';
         }
     };
 
-    const ActionButton = ({ title, icon, color, onPress }) => (
-        <TouchableOpacity
-            style={[styles.actionButton, { backgroundColor: color }]}
-            onPress={onPress}
-        >
-            <Ionicons name={icon} size={20} color={Colors.surface} />
-            <Text style={styles.actionButtonText}>{title}</Text>
-        </TouchableOpacity>
-    );
+    const handleCallSeamstress = () => {
+        if (order?.seamstress?.phone) {
+            Linking.openURL(`tel:${order.seamstress.phone.replace(/\s+/g, '')}`);
+        }
+    };
 
-    const UpdateCard = ({ update }) => (
-        <View style={styles.updateCard}>
-            <View style={styles.updateHeader}>
-                <View style={[
-                    styles.updateIndicator,
-                    { backgroundColor: 
-                        update.type === 'progress' ? Colors.warning :
-                        update.type === 'success' ? Colors.success :
-                        update.type === 'info' ? Colors.primary : Colors.text
-                    }
-                ]} />
-                <View style={styles.updateTime}>
-                    <Text style={styles.updateDate}>{update.date}</Text>
-                    <Text style={styles.updateTimeText}>{update.time}</Text>
+    const handleMessageSeamstress = () => {
+        navigation.navigate('ChatScreen', {
+            seamstressId: order?.seamstress?.id,
+            seamstressName: order?.seamstress?.name || order?.seamstressName,
+            seamstressPhone: order?.seamstress?.phone,
+            orderId: order?.id
+        });
+    };
+
+    if (loading) {
+        return (
+            <SafeAreaView style={styles.container}>
+                <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="large" color={Colors.primary} />
                 </View>
-            </View>
-            <Text style={styles.updateMessage}>{update.message}</Text>
-        </View>
-    );
+            </SafeAreaView>
+        );
+    }
+
+    if (!order) {
+        return (
+            <SafeAreaView style={styles.container}>
+                <View style={styles.loadingContainer}>
+                    <Text style={{ color: Colors.textSecondary, fontSize: 16 }}>No se encontró el pedido</Text>
+                </View>
+            </SafeAreaView>
+        );
+    }
 
     return (
         <SafeAreaView style={styles.container}>
@@ -116,140 +122,105 @@ const OrderDetailScreen = ({ route, navigation }) => {
                     <TouchableOpacity onPress={() => navigation.goBack()}>
                         <Ionicons name="arrow-back" size={24} color={Colors.text} />
                     </TouchableOpacity>
-                    <Text style={styles.title}>Orden #{order.id}</Text>
-                    <TouchableOpacity onPress={() => Alert.alert('Opciones', 'Funciones adicionales próximamente')}>
-                        <Ionicons name="ellipsis-vertical" size={24} color={Colors.text} />
-                    </TouchableOpacity>
+                    <Text style={styles.title}>Detalle del Pedido</Text>
+                    <View style={{ width: 24 }} />
                 </View>
 
                 {/* Estado del pedido */}
-                <View style={styles.statusContainer}>
-                    <View style={[styles.statusBadge, { backgroundColor: getStatusColor(order.status) }]}>
-                        <Text style={styles.statusText}>{getStatusText(order.status)}</Text>
+                <View style={styles.statusCard}>
+                    <View style={styles.statusHeader}>
+                        <Ionicons name={getStatusIcon(order.status)} size={28} color={getStatusColor(order.status)} />
+                        <View style={styles.statusTextContainer}>
+                            <Text style={styles.statusTitle}>{order.item}</Text>
+                            <Text style={[styles.statusSubtitle, { color: getStatusColor(order.status) }]}>
+                                {order.status}
+                            </Text>
+                        </View>
                     </View>
-                    <Text style={styles.deliveryDate}>
-                        Entrega estimada: {order.estimatedDelivery}
-                    </Text>
-                </View>
 
-                {/* Información del pedido */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Información del Pedido</Text>
-                    <View style={styles.infoCard}>
-                        <Text style={styles.orderDescription}>{order.description}</Text>
-                        <View style={styles.orderDetails}>
-                            <View style={styles.detailRow}>
-                                <Text style={styles.detailLabel}>Fecha del pedido:</Text>
-                                <Text style={styles.detailValue}>{order.orderDate}</Text>
-                            </View>
-                            <View style={styles.detailRow}>
-                                <Text style={styles.detailLabel}>Precio total:</Text>
-                                <Text style={styles.detailValue}>${order.price}</Text>
-                            </View>
-                            <View style={styles.detailRow}>
-                                <Text style={styles.detailLabel}>Adelanto:</Text>
-                                <Text style={styles.detailValue}>${order.advancePayment}</Text>
-                            </View>
-                            <View style={styles.detailRow}>
-                                <Text style={styles.detailLabel}>Restante:</Text>
-                                <Text style={[styles.detailValue, { color: Colors.primary }]}>
-                                    ${order.remainingPayment}
-                                </Text>
-                            </View>
+                    <View style={styles.progressContainer}>
+                        <View style={styles.progressHeader}>
+                            <Text style={styles.progressLabel}>Avance</Text>
+                            <Text style={styles.progressPercent}>{order.progress || 15}%</Text>
+                        </View>
+                        <View style={styles.progressBar}>
+                            <View
+                                style={[
+                                    styles.progressFill,
+                                    {
+                                        width: `${Math.min(100, Math.max(10, order.progress || 15))}%`,
+                                        backgroundColor: getStatusColor(order.status),
+                                    },
+                                ]}
+                            />
                         </View>
                     </View>
                 </View>
 
                 {/* Información de la modista */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Modista</Text>
-                    <View style={styles.seamstressCard}>
+                <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Modista Asignada</Text>
+                    <View style={styles.seamstressRow}>
+                        <View style={styles.seamstressAvatar}>
+                            <Text style={styles.avatarText}>
+                                {(order.seamstress?.name || 'M')[0].toUpperCase()}
+                            </Text>
+                        </View>
                         <View style={styles.seamstressInfo}>
-                            <View style={styles.seamstressAvatar}>
-                                <Text style={styles.seamstressAvatarText}>{order.seamstress.avatar}</Text>
-                            </View>
-                            <View style={styles.seamstressDetails}>
-                                <Text style={styles.seamstressName}>{order.seamstress.name}</Text>
-                                <View style={styles.rating}>
-                                    <Ionicons name="star" size={14} color={Colors.warning} />
-                                    <Text style={styles.ratingText}>{order.seamstress.rating}</Text>
-                                </View>
-                            </View>
+                            <Text style={styles.seamstressName}>{order.seamstress?.name}</Text>
+                            <Text style={styles.seamstressPhone}>{order.seamstress?.phone}</Text>
                         </View>
-                        <View style={styles.seamstressActions}>
-                            <TouchableOpacity 
-                                style={styles.contactButton}
-                                onPress={() => Linking.openURL(`tel:${order.seamstress.phone}`)}
-                            >
-                                <Ionicons name="call" size={20} color={Colors.surface} />
-                            </TouchableOpacity>
-                            <TouchableOpacity 
-                                style={styles.contactButton}
-                                onPress={() => navigation.navigate('ChatScreen', {
-                                    seamstressName: order.seamstress.name,
-                                    seamstressId: order.seamstress.name.replace(' ', '').toLowerCase(),
-                                    conversationId: orderId,
-                                    orderId: orderId
-                                })}
-                            >
-                                <Ionicons name="chatbubbles" size={20} color={Colors.surface} />
-                            </TouchableOpacity>
-                        </View>
+                    </View>
+
+                    <View style={styles.actionsContainer}>
+                        <TouchableOpacity
+                            style={[styles.actionButton, { backgroundColor: '#EEF2FF' }]}
+                            onPress={handleCallSeamstress}
+                        >
+                            <Ionicons name="call" size={18} color={Colors.primary} />
+                            <Text style={[styles.actionButtonText, { color: Colors.primary }]}>Llamar</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.actionButton, { backgroundColor: Colors.primary }]}
+                            onPress={handleMessageSeamstress}
+                        >
+                            <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
+                            <Text style={[styles.actionButtonText, { color: '#FFFFFF' }]}>Mensaje</Text>
+                        </TouchableOpacity>
                     </View>
                 </View>
 
-                {/* Medidas */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Medidas</Text>
-                    <View style={styles.measurementsCard}>
-                        <View style={styles.measurementsGrid}>
-                            <View style={styles.measurementItem}>
-                                <Text style={styles.measurementLabel}>Busto</Text>
-                                <Text style={styles.measurementValue}>{order.measurements.bust}</Text>
-                            </View>
-                            <View style={styles.measurementItem}>
-                                <Text style={styles.measurementLabel}>Cintura</Text>
-                                <Text style={styles.measurementValue}>{order.measurements.waist}</Text>
-                            </View>
-                            <View style={styles.measurementItem}>
-                                <Text style={styles.measurementLabel}>Cadera</Text>
-                                <Text style={styles.measurementValue}>{order.measurements.hips}</Text>
-                            </View>
-                            <View style={styles.measurementItem}>
-                                <Text style={styles.measurementLabel}>Largo</Text>
-                                <Text style={styles.measurementValue}>{order.measurements.length}</Text>
-                            </View>
-                        </View>
+                {/* Resumen del pedido */}
+                <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Resumen</Text>
+                    {order.description ? (
+                        <Text style={styles.description}>{order.description}</Text>
+                    ) : null}
+
+                    <View style={styles.infoRow}>
+                        <Text style={styles.infoLabel}>Precio Total:</Text>
+                        <Text style={styles.infoValue}>{order.price}</Text>
                     </View>
+                    {order.estimatedDelivery ? (
+                        <View style={styles.infoRow}>
+                            <Text style={styles.infoLabel}>Fecha de Entrega Estimada:</Text>
+                            <Text style={styles.infoValue}>{order.estimatedDelivery}</Text>
+                        </View>
+                    ) : null}
                 </View>
 
-                {/* Actualizaciones */}
-                <View style={styles.section}>
-                    <Text style={styles.sectionTitle}>Actualizaciones</Text>
-                    {order.updates.map((update, index) => (
-                        <UpdateCard key={index} update={update} />
+                {/* Historial de actualizaciones */}
+                <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Historial de Avance</Text>
+                    {order.updates && order.updates.map((update, idx) => (
+                        <View key={idx} style={styles.updateItem}>
+                            <View style={styles.updateDot} />
+                            <View style={styles.updateContent}>
+                                <Text style={styles.updateDate}>{update.date}</Text>
+                                <Text style={styles.updateMessage}>{update.message}</Text>
+                            </View>
+                        </View>
                     ))}
-                </View>
-
-                {/* Acciones */}
-                <View style={styles.actionsContainer}>
-                    <ActionButton
-                        title="Pagar Restante"
-                        icon="card"
-                        color={Colors.success}
-                        onPress={() => Alert.alert('Próximamente', 'Sistema de pagos próximamente')}
-                    />
-                    <ActionButton
-                        title="Contactar Modista"
-                        icon="chatbubbles"
-                        color={Colors.primary}
-                        onPress={() => navigation.navigate('ChatScreen', {
-                            seamstressName: order.seamstress.name,
-                            seamstressId: order.seamstress.name.replace(' ', '').toLowerCase(),
-                            conversationId: orderId,
-                            orderId: orderId
-                        })}
-                    />
                 </View>
             </ScrollView>
         </SafeAreaView>
@@ -263,6 +234,12 @@ const styles = StyleSheet.create({
     },
     scrollContent: {
         padding: 20,
+        paddingBottom: 40,
+    },
+    loadingContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     header: {
         flexDirection: 'row',
@@ -275,201 +252,180 @@ const styles = StyleSheet.create({
         fontWeight: 'bold',
         color: Colors.text,
     },
-    statusContainer: {
-        alignItems: 'center',
-        marginBottom: 25,
-    },
-    statusBadge: {
-        paddingHorizontal: 20,
-        paddingVertical: 8,
-        borderRadius: 20,
-        marginBottom: 10,
-    },
-    statusText: {
-        color: Colors.surface,
-        fontSize: 14,
-        fontWeight: 'bold',
-    },
-    deliveryDate: {
-        fontSize: 14,
-        color: Colors.textSecondary,
-    },
-    section: {
-        marginBottom: 25,
-    },
-    sectionTitle: {
-        fontSize: 18,
-        fontWeight: 'bold',
-        color: Colors.text,
-        marginBottom: 15,
-    },
-    infoCard: {
+    statusCard: {
         backgroundColor: Colors.surface,
-        borderRadius: 12,
-        padding: 15,
+        borderRadius: 16,
+        padding: 16,
+        marginBottom: 16,
         elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.08,
+        shadowRadius: 4,
     },
-    orderDescription: {
-        fontSize: 16,
+    statusHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 16,
+    },
+    statusTextContainer: {
+        marginLeft: 12,
+    },
+    statusTitle: {
+        fontSize: 17,
+        fontWeight: 'bold',
         color: Colors.text,
-        marginBottom: 15,
-        fontWeight: '500',
     },
-    orderDetails: {
-        borderTopWidth: 1,
-        borderTopColor: Colors.border,
-        paddingTop: 15,
+    statusSubtitle: {
+        fontSize: 13.5,
+        fontWeight: '600',
+        marginTop: 2,
     },
-    detailRow: {
+    progressContainer: {
+        marginTop: 4,
+    },
+    progressHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        marginBottom: 10,
-    },
-    detailLabel: {
-        fontSize: 14,
-        color: Colors.textSecondary,
-    },
-    detailValue: {
-        fontSize: 14,
-        color: Colors.text,
-        fontWeight: '500',
-    },
-    seamstressCard: {
-        backgroundColor: Colors.surface,
-        borderRadius: 12,
-        padding: 15,
-        elevation: 2,
-    },
-    seamstressInfo: {
-        flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: 15,
+        marginBottom: 6,
     },
-    seamstressAvatar: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: Colors.primary,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginRight: 15,
-    },
-    seamstressAvatarText: {
-        color: Colors.surface,
-        fontSize: 16,
-        fontWeight: 'bold',
-    },
-    seamstressDetails: {
-        flex: 1,
-    },
-    seamstressName: {
-        fontSize: 16,
-        fontWeight: 'bold',
-        color: Colors.text,
-        marginBottom: 5,
-    },
-    rating: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    ratingText: {
-        fontSize: 14,
-        color: Colors.textSecondary,
-        marginLeft: 5,
-    },
-    seamstressActions: {
-        flexDirection: 'row',
-        justifyContent: 'flex-end',
-    },
-    contactButton: {
-        backgroundColor: Colors.primary,
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginLeft: 10,
-    },
-    measurementsCard: {
-        backgroundColor: Colors.surface,
-        borderRadius: 12,
-        padding: 15,
-        elevation: 2,
-    },
-    measurementsGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        justifyContent: 'space-between',
-    },
-    measurementItem: {
-        width: '48%',
-        alignItems: 'center',
-        marginBottom: 15,
-    },
-    measurementLabel: {
+    progressLabel: {
         fontSize: 12,
         color: Colors.textSecondary,
-        marginBottom: 5,
+        fontWeight: '500',
     },
-    measurementValue: {
+    progressPercent: {
+        fontSize: 12,
+        fontWeight: 'bold',
+        color: Colors.text,
+    },
+    progressBar: {
+        height: 6,
+        backgroundColor: '#E2E8F0',
+        borderRadius: 3,
+        overflow: 'hidden',
+    },
+    progressFill: {
+        height: '100%',
+        borderRadius: 3,
+    },
+    card: {
+        backgroundColor: Colors.surface,
+        borderRadius: 16,
+        padding: 16,
+        marginBottom: 16,
+        elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.08,
+        shadowRadius: 4,
+    },
+    cardTitle: {
         fontSize: 16,
+        fontWeight: 'bold',
+        color: Colors.text,
+        marginBottom: 12,
+    },
+    seamstressRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 14,
+    },
+    seamstressAvatar: {
+        width: 48,
+        height: 48,
+        borderRadius: 24,
+        backgroundColor: '#EEF2FF',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 12,
+        borderWidth: 1,
+        borderColor: '#C7D2FE',
+    },
+    avatarText: {
+        fontSize: 20,
         fontWeight: 'bold',
         color: Colors.primary,
     },
-    updateCard: {
-        backgroundColor: Colors.surface,
-        borderRadius: 12,
-        padding: 15,
-        marginBottom: 10,
-        elevation: 2,
-    },
-    updateHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginBottom: 10,
-    },
-    updateIndicator: {
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        marginRight: 10,
-    },
-    updateTime: {
+    seamstressInfo: {
         flex: 1,
     },
-    updateDate: {
-        fontSize: 12,
-        color: Colors.textSecondary,
-        fontWeight: '500',
-    },
-    updateTimeText: {
-        fontSize: 10,
-        color: Colors.textSecondary,
-    },
-    updateMessage: {
-        fontSize: 14,
+    seamstressName: {
+        fontSize: 15.5,
+        fontWeight: 'bold',
         color: Colors.text,
-        marginLeft: 18,
+    },
+    seamstressPhone: {
+        fontSize: 13,
+        color: Colors.textSecondary,
+        marginTop: 2,
     },
     actionsContainer: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        marginBottom: 20,
     },
     actionButton: {
-        width: '48%',
+        flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: 15,
-        borderRadius: 12,
-        elevation: 2,
+        paddingVertical: 10,
+        borderRadius: 10,
+        marginHorizontal: 4,
     },
     actionButtonText: {
-        color: Colors.surface,
+        fontSize: 13,
         fontWeight: 'bold',
-        marginLeft: 8,
-        fontSize: 14,
+        marginLeft: 6,
+    },
+    description: {
+        fontSize: 13.5,
+        color: Colors.textSecondary,
+        lineHeight: 18,
+        marginBottom: 12,
+    },
+    infoRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        paddingVertical: 8,
+        borderTopWidth: 1,
+        borderTopColor: '#F1F5F9',
+    },
+    infoLabel: {
+        fontSize: 13,
+        color: Colors.textSecondary,
+    },
+    infoValue: {
+        fontSize: 13.5,
+        fontWeight: 'bold',
+        color: Colors.text,
+    },
+    updateItem: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        marginBottom: 12,
+    },
+    updateDot: {
+        width: 10,
+        height: 10,
+        borderRadius: 5,
+        backgroundColor: Colors.primary,
+        marginTop: 4,
+        marginRight: 10,
+    },
+    updateContent: {
+        flex: 1,
+    },
+    updateDate: {
+        fontSize: 11.5,
+        color: Colors.textSecondary,
+        fontWeight: '600',
+    },
+    updateMessage: {
+        fontSize: 13,
+        color: Colors.text,
+        marginTop: 2,
     },
 });
 

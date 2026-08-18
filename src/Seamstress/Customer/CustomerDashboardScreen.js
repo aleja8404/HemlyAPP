@@ -1,104 +1,190 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+    View,
+    Text,
+    StyleSheet,
+    ScrollView,
+    TouchableOpacity,
+    ActivityIndicator,
+    RefreshControl,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { Colors } from '../../constants/Colors';
 import { useAuth } from '../../context/AuthContext';
+import { OrderService } from '../../services/OrderService';
+import { SeamstressService } from '../../services/SeamstressService';
 
 const CustomerDashboardScreen = ({ navigation }) => {
     const { user } = useAuth();
     const [nearbySeamstresses, setNearbySeamstresses] = useState([]);
     const [activeOrders, setActiveOrders] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
 
-    useEffect(() => {
-        // Mock data for nearby seamstresses
-        setNearbySeamstresses([
-            { id: 1, name: 'Modas Elena', distance: '0.5 km', rating: 4.8, specialty: 'Vestidos de noche' },
-            { id: 2, name: 'Confecciones Ana', distance: '1.2 km', rating: 4.5, specialty: 'Trajes masculinos' },
-            { id: 3, name: 'Sastrería Express', distance: '2.0 km', rating: 4.2, specialty: 'Alteraciones rápidas' },
-        ]);
+    const loadDashboardData = useCallback(async () => {
+        try {
+            // 1. Cargar únicamente pedidos REALES asociados a este cliente
+            const orders = await OrderService.getOrdersForCustomer(user);
+            setActiveOrders(orders);
 
-        // Mock data for active orders
-        setActiveOrders([
-            { id: 1, seamstress: 'Modas Elena', item: 'Vestido de gala', status: 'En progreso', progress: 60 },
-            { id: 2, seamstress: 'Confecciones Ana', item: 'Traje ejecutivo', status: 'Pendiente', progress: 10 },
-        ]);
-    }, []);
+            // 2. Cargar modistas REALES registradas en Supabase con su distancia GPS
+            const seamstresses = await SeamstressService.getNearbySeamstresses();
+            setNearbySeamstresses(seamstresses);
+        } catch (e) {
+            console.error('Error cargando datos de inicio de cliente:', e);
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
+        }
+    }, [user]);
+
+    useFocusEffect(
+        useCallback(() => {
+            loadDashboardData();
+        }, [loadDashboardData])
+    );
+
+    const onRefresh = () => {
+        setRefreshing(true);
+        loadDashboardData();
+    };
 
     const getStatusColor = (status) => {
         switch (status) {
-            case 'Completado': return Colors.success;
-            case 'En progreso': return Colors.warning;
-            case 'Pendiente': return Colors.textSecondary;
-            default: return Colors.textSecondary;
+            case 'Completado':
+            case 'Entregado':
+                return '#10B981';
+            case 'En progreso':
+            case 'Confección lista':
+                return '#F59E0B';
+            case 'Pendiente':
+            default:
+                return '#64748B';
         }
+    };
+
+    const getCustomerDisplayName = () => {
+        if (!user) return 'Cliente';
+        if (user.name) return user.name;
+        if (user.firstName) return `${user.firstName} ${user.lastName || ''}`.trim();
+        if (user.email) return user.email.split('@')[0];
+        return 'Cliente';
     };
 
     return (
         <SafeAreaView style={styles.container}>
-            <ScrollView contentContainerStyle={styles.scrollContent}>
+            <ScrollView
+                contentContainerStyle={styles.scrollContent}
+                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+            >
                 {/* Header */}
                 <View style={styles.header}>
                     <View>
                         <Text style={styles.welcomeText}>Bienvenido,</Text>
-                        <Text style={styles.userName}>{user?.name || 'Cliente'}</Text>
+                        <Text style={styles.userName}>{getCustomerDisplayName()}</Text>
                     </View>
-                    <TouchableOpacity style={styles.notificationBell}>
-                        <Ionicons name="notifications-outline" size={24} color={Colors.text} />
+                    <TouchableOpacity
+                        style={styles.notificationBell}
+                        onPress={() => navigation.navigate('Chat')}
+                        activeOpacity={0.8}
+                    >
+                        <Ionicons name="chatbubble-ellipses-outline" size={22} color={Colors.primary} />
                     </TouchableOpacity>
                 </View>
 
                 {/* Quick Actions */}
                 <View style={styles.quickActions}>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                         style={styles.actionCard}
                         onPress={() => navigation.navigate('Map')}
+                        activeOpacity={0.85}
                     >
-                        <Ionicons name="map" size={24} color={Colors.primary} />
+                        <View style={styles.actionIconWrap}>
+                            <Ionicons name="map" size={22} color={Colors.primary} />
+                        </View>
                         <Text style={styles.actionText}>Buscar Modistas</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                         style={styles.actionCard}
                         onPress={() => navigation.navigate('Orders')}
+                        activeOpacity={0.85}
                     >
-                        <Ionicons name="list" size={24} color={Colors.primary} />
+                        <View style={styles.actionIconWrap}>
+                            <Ionicons name="list" size={22} color={Colors.primary} />
+                        </View>
                         <Text style={styles.actionText}>Mis Pedidos</Text>
                     </TouchableOpacity>
                 </View>
 
-                {/* Active Orders */}
+                {/* Seccion Pedidos Activos (SOLO REALES) */}
                 <View style={styles.section}>
                     <View style={styles.sectionHeader}>
                         <Text style={styles.sectionTitle}>Pedidos Activos</Text>
-                        <TouchableOpacity onPress={() => navigation.navigate('Orders')}>
-                            <Text style={styles.seeAll}>Ver todos</Text>
-                        </TouchableOpacity>
+                        {activeOrders.length > 0 && (
+                            <TouchableOpacity onPress={() => navigation.navigate('Orders')}>
+                                <Text style={styles.seeAll}>Ver todos</Text>
+                            </TouchableOpacity>
+                        )}
                     </View>
-                    {activeOrders.map(order => (
-                        <TouchableOpacity 
-                            key={order.id}
-                            style={styles.orderCard}
-                            onPress={() => navigation.navigate('OrderDetail', { orderId: order.id })}
-                        >
-                            <View style={styles.orderInfo}>
-                                <Text style={styles.orderItem}>{order.item}</Text>
-                                <Text style={styles.orderSeamstress}>{order.seamstress}</Text>
-                            </View>
-                            <View style={styles.orderStatus}>
-                                <Text style={[styles.statusText, { color: getStatusColor(order.status) }]}>
-                                    {order.status}
-                                </Text>
-                                <View style={styles.progressBar}>
-                                    <View 
-                                        style={[styles.progressFill, { width: `${order.progress}%` }]} 
-                                    />
+
+                    {loading ? (
+                        <ActivityIndicator size="small" color={Colors.primary} style={{ marginVertical: 20 }} />
+                    ) : activeOrders.length > 0 ? (
+                        activeOrders.map((order) => (
+                            <TouchableOpacity
+                                key={order.id}
+                                style={styles.orderCard}
+                                onPress={() => navigation.navigate('OrderDetail', { orderId: order.id })}
+                                activeOpacity={0.85}
+                            >
+                                <View style={styles.orderInfo}>
+                                    <Text style={styles.orderItem}>{order.item}</Text>
+                                    <Text style={styles.orderSeamstress}>
+                                        {order.seamstressName || 'Taller de Costura'}
+                                    </Text>
                                 </View>
+                                <View style={styles.orderStatus}>
+                                    <Text style={[styles.statusText, { color: getStatusColor(order.status) }]}>
+                                        {order.status}
+                                    </Text>
+                                    <View style={styles.progressBar}>
+                                        <View
+                                            style={[
+                                                styles.progressFill,
+                                                {
+                                                    width: `${Math.min(100, Math.max(10, order.progress || 20))}%`,
+                                                    backgroundColor: getStatusColor(order.status),
+                                                },
+                                            ]}
+                                        />
+                                    </View>
+                                </View>
+                            </TouchableOpacity>
+                        ))
+                    ) : (
+                        <View style={styles.emptyOrdersCard}>
+                            <View style={styles.emptyIconCircle}>
+                                <Ionicons name="shirt-outline" size={28} color={Colors.primary} />
                             </View>
-                        </TouchableOpacity>
-                    ))}
+                            <Text style={styles.emptyOrdersTitle}>No tienes pedidos activos</Text>
+                            <Text style={styles.emptyOrdersSub}>
+                                Cuando una modista registre una prenda o confección para ti, podrás ver su avance en tiempo real aquí.
+                            </Text>
+                            <TouchableOpacity
+                                style={styles.emptyOrdersBtn}
+                                onPress={() => navigation.navigate('Map')}
+                                activeOpacity={0.85}
+                            >
+                                <Ionicons name="location-outline" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
+                                <Text style={styles.emptyOrdersBtnText}>Buscar Modistas en el Mapa</Text>
+                            </TouchableOpacity>
+                        </View>
+                    )}
                 </View>
 
-                {/* Nearby Seamstresses */}
+                {/* Seccion Modistas Cerca (REALES DE SUPABASE CON GPS) */}
                 <View style={styles.section}>
                     <View style={styles.sectionHeader}>
                         <Text style={styles.sectionTitle}>Modistas Cerca</Text>
@@ -106,23 +192,63 @@ const CustomerDashboardScreen = ({ navigation }) => {
                             <Text style={styles.seeAll}>Ver mapa</Text>
                         </TouchableOpacity>
                     </View>
-                    {nearbySeamstresses.map(seamstress => (
-                        <TouchableOpacity 
-                            key={seamstress.id}
-                            style={styles.seamstressCard}
-                            onPress={() => navigation.navigate('SeamstressProfile', { seamstressId: seamstress.id })}
-                        >
-                            <View style={styles.seamstressInfo}>
-                                <Text style={styles.seamstressName}>{seamstress.name}</Text>
-                                <Text style={styles.seamstressSpecialty}>{seamstress.specialty}</Text>
-                                <Text style={styles.seamstressDistance}>{seamstress.distance}</Text>
-                            </View>
-                            <View style={styles.seamstressRating}>
-                                <Ionicons name="star" size={16} color={Colors.warning} />
-                                <Text style={styles.ratingText}>{seamstress.rating}</Text>
-                            </View>
-                        </TouchableOpacity>
-                    ))}
+
+                    {loading ? (
+                        <ActivityIndicator size="small" color={Colors.primary} style={{ marginVertical: 20 }} />
+                    ) : nearbySeamstresses.length > 0 ? (
+                        nearbySeamstresses.map((seamstress) => (
+                            <TouchableOpacity
+                                key={seamstress.id}
+                                style={styles.seamstressCard}
+                                onPress={() =>
+                                    navigation.navigate('ChatScreen', {
+                                        seamstressId: seamstress.id,
+                                        seamstressName: seamstress.name,
+                                        seamstressPhone: seamstress.phone,
+                                        seamstressEmail: seamstress.email,
+                                    })
+                                }
+                                activeOpacity={0.85}
+                            >
+                                <View style={styles.seamstressAvatar}>
+                                    <Text style={styles.seamstressAvatarText}>
+                                        {(seamstress.name || 'M')[0].toUpperCase()}
+                                    </Text>
+                                </View>
+
+                                <View style={styles.seamstressInfo}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                        <Text style={styles.seamstressName}>{seamstress.name}</Text>
+                                        {seamstress.hasGps && (
+                                            <View style={styles.gpsBadge}>
+                                                <Ionicons name="navigate" size={10} color="#10B981" />
+                                                <Text style={styles.gpsBadgeText}>GPS</Text>
+                                            </View>
+                                        )}
+                                    </View>
+                                    <Text style={styles.seamstressSpecialty} numberOfLines={1}>
+                                        {seamstress.specialty}
+                                    </Text>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+                                        <Ionicons name="location-sharp" size={13} color={Colors.primary} />
+                                        <Text style={styles.seamstressDistance}>{seamstress.distance}</Text>
+                                    </View>
+                                </View>
+
+                                <View style={styles.seamstressRating}>
+                                    <Ionicons name="star" size={15} color="#F59E0B" />
+                                    <Text style={styles.ratingText}>{seamstress.rating}</Text>
+                                </View>
+                            </TouchableOpacity>
+                        ))
+                    ) : (
+                        <View style={styles.emptySeamstressesCard}>
+                            <Ionicons name="location-outline" size={24} color="#94A3B8" />
+                            <Text style={styles.emptySeamstressesText}>
+                                No hay modistas con ubicación activa cerca de ti
+                            </Text>
+                        </View>
+                    )}
                 </View>
             </ScrollView>
         </SafeAreaView>
@@ -136,26 +262,35 @@ const styles = StyleSheet.create({
     },
     scrollContent: {
         padding: 20,
+        paddingBottom: 40,
     },
     header: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 24,
+        marginBottom: 20,
     },
     welcomeText: {
-        fontSize: 16,
+        fontSize: 15,
         color: Colors.textSecondary,
     },
     userName: {
-        fontSize: 24,
+        fontSize: 22,
         fontWeight: 'bold',
         color: Colors.text,
     },
     notificationBell: {
-        padding: 8,
-        borderRadius: 20,
+        width: 44,
+        height: 44,
+        borderRadius: 22,
         backgroundColor: Colors.surface,
+        justifyContent: 'center',
+        alignItems: 'center',
+        elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.08,
+        shadowRadius: 4,
     },
     quickActions: {
         flexDirection: 'row',
@@ -166,14 +301,27 @@ const styles = StyleSheet.create({
         flex: 1,
         backgroundColor: Colors.surface,
         padding: 16,
-        borderRadius: 12,
+        borderRadius: 16,
         alignItems: 'center',
         marginHorizontal: 4,
+        elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.06,
+        shadowRadius: 4,
+    },
+    actionIconWrap: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: '#EEF2FF',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: 8,
     },
     actionText: {
-        marginTop: 8,
-        fontSize: 14,
-        fontWeight: '500',
+        fontSize: 13.5,
+        fontWeight: '600',
         color: Colors.text,
     },
     section: {
@@ -183,7 +331,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 16,
+        marginBottom: 14,
     },
     sectionTitle: {
         fontSize: 18,
@@ -193,28 +341,34 @@ const styles = StyleSheet.create({
     seeAll: {
         fontSize: 14,
         color: Colors.primary,
-        fontWeight: '500',
+        fontWeight: '600',
     },
     orderCard: {
         backgroundColor: Colors.surface,
         padding: 16,
-        borderRadius: 12,
+        borderRadius: 16,
         marginBottom: 12,
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
+        elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.06,
+        shadowRadius: 4,
     },
     orderInfo: {
         flex: 1,
+        paddingRight: 12,
     },
     orderItem: {
-        fontSize: 16,
-        fontWeight: '600',
+        fontSize: 15.5,
+        fontWeight: 'bold',
         color: Colors.text,
         marginBottom: 4,
     },
     orderSeamstress: {
-        fontSize: 14,
+        fontSize: 13,
         color: Colors.textSecondary,
     },
     orderStatus: {
@@ -222,57 +376,157 @@ const styles = StyleSheet.create({
     },
     statusText: {
         fontSize: 12,
-        fontWeight: '500',
-        marginBottom: 8,
+        fontWeight: 'bold',
+        marginBottom: 6,
     },
     progressBar: {
-        width: 60,
-        height: 4,
-        backgroundColor: Colors.border,
-        borderRadius: 2,
+        width: 70,
+        height: 5,
+        backgroundColor: '#E2E8F0',
+        borderRadius: 3,
+        overflow: 'hidden',
     },
     progressFill: {
         height: '100%',
+        borderRadius: 3,
+    },
+    emptyOrdersCard: {
+        backgroundColor: Colors.surface,
+        borderRadius: 16,
+        padding: 24,
+        alignItems: 'center',
+        elevation: 1,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 3,
+        borderWidth: 1,
+        borderColor: '#F1F5F9',
+    },
+    emptyIconCircle: {
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: '#EEF2FF',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: 12,
+    },
+    emptyOrdersTitle: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: Colors.text,
+        marginBottom: 6,
+    },
+    emptyOrdersSub: {
+        fontSize: 13,
+        color: Colors.textSecondary,
+        textAlign: 'center',
+        lineHeight: 18,
+        marginBottom: 16,
+        paddingHorizontal: 10,
+    },
+    emptyOrdersBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
         backgroundColor: Colors.primary,
-        borderRadius: 2,
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderRadius: 10,
+    },
+    emptyOrdersBtnText: {
+        color: '#FFFFFF',
+        fontSize: 13.5,
+        fontWeight: 'bold',
     },
     seamstressCard: {
         backgroundColor: Colors.surface,
-        padding: 16,
-        borderRadius: 12,
+        padding: 14,
+        borderRadius: 16,
         marginBottom: 12,
         flexDirection: 'row',
-        justifyContent: 'space-between',
         alignItems: 'center',
+        elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.06,
+        shadowRadius: 4,
+    },
+    seamstressAvatar: {
+        width: 46,
+        height: 46,
+        borderRadius: 23,
+        backgroundColor: '#EEF2FF',
+        borderWidth: 1,
+        borderColor: '#C7D2FE',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 12,
+    },
+    seamstressAvatarText: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        color: Colors.primary,
     },
     seamstressInfo: {
         flex: 1,
     },
     seamstressName: {
-        fontSize: 16,
-        fontWeight: '600',
+        fontSize: 15,
+        fontWeight: 'bold',
         color: Colors.text,
-        marginBottom: 4,
+    },
+    gpsBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#ECFDF5',
+        paddingHorizontal: 5,
+        paddingVertical: 1,
+        borderRadius: 6,
+        marginLeft: 6,
+    },
+    gpsBadgeText: {
+        fontSize: 9,
+        fontWeight: 'bold',
+        color: '#10B981',
+        marginLeft: 2,
     },
     seamstressSpecialty: {
-        fontSize: 14,
+        fontSize: 12.5,
         color: Colors.textSecondary,
-        marginBottom: 2,
+        marginTop: 2,
     },
     seamstressDistance: {
         fontSize: 12,
         color: Colors.primary,
-        fontWeight: '500',
+        fontWeight: '600',
+        marginLeft: 3,
     },
     seamstressRating: {
         flexDirection: 'row',
         alignItems: 'center',
+        backgroundColor: '#FEF3C7',
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 8,
     },
     ratingText: {
         marginLeft: 4,
-        fontSize: 14,
-        fontWeight: '500',
-        color: Colors.text,
+        fontSize: 13,
+        fontWeight: 'bold',
+        color: '#92400E',
+    },
+    emptySeamstressesCard: {
+        padding: 20,
+        alignItems: 'center',
+        backgroundColor: Colors.surface,
+        borderRadius: 14,
+    },
+    emptySeamstressesText: {
+        fontSize: 13,
+        color: Colors.textSecondary,
+        marginTop: 6,
+        textAlign: 'center',
     },
 });
 

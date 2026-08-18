@@ -1,151 +1,217 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput } from 'react-native';
-import { Colors } from '../../constants/Colors';
+import React, { useState, useCallback } from 'react';
+import {
+    View,
+    Text,
+    StyleSheet,
+    FlatList,
+    TouchableOpacity,
+    ActivityIndicator,
+    RefreshControl,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
+import { Colors } from '../../constants/Colors';
+import { useAuth } from '../../context/AuthContext';
+import { OrderService } from '../../services/OrderService';
 
 const OrdersScreen = ({ navigation }) => {
-    const [searchText, setSearchText] = useState('');
-    const [selectedFilter, setSelectedFilter] = useState('all');
+    const { user } = useAuth();
+    const [orders, setOrders] = useState([]);
+    const [activeTab, setActiveTab] = useState('active');
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
 
-    const orders = [
-        {
-            id: '001',
-            description: 'Vestido de gala personalizado',
-            status: 'in-progress',
-            date: '15/06/2024',
-            price: 2500,
-            seamstress: 'María García',
-            image: 'https://via.placeholder.com/60'
-        },
-        {
-            id: '002',
-            description: 'Traje de negocio',
-            status: 'completed',
-            date: '10/06/2024',
-            price: 1800,
-            seamstress: 'Ana López',
-            image: 'https://via.placeholder.com/60'
-        },
-        {
-            id: '003',
-            description: 'Blusa de seda',
-            status: 'pending',
-            date: '20/06/2024',
-            price: 800,
-            seamstress: 'Carmen Rodríguez',
-            image: 'https://via.placeholder.com/60'
-        },
-        {
-            id: '004',
-            description: 'Pantalón de vestir',
-            status: 'completed',
-            date: '05/06/2024',
-            price: 1200,
-            seamstress: 'María García',
-            image: 'https://via.placeholder.com/60'
+    const loadOrders = useCallback(async () => {
+        try {
+            const data = await OrderService.getOrdersForCustomer(user);
+            setOrders(data);
+        } catch (e) {
+            console.error('Error cargando pedidos reales:', e);
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
         }
-    ];
+    }, [user]);
 
-    const filteredOrders = orders.filter(order => {
-        const matchesSearch = order.description.toLowerCase().includes(searchText.toLowerCase()) ||
-                            order.seamstress.toLowerCase().includes(searchText.toLowerCase());
-        const matchesFilter = selectedFilter === 'all' || order.status === selectedFilter;
-        return matchesSearch && matchesFilter;
+    useFocusEffect(
+        useCallback(() => {
+            loadOrders();
+        }, [loadOrders])
+    );
+
+    const onRefresh = () => {
+        setRefreshing(true);
+        loadOrders();
+    };
+
+    const getStatusColor = (status) => {
+        switch (status) {
+            case 'Completado':
+            case 'Entregado':
+                return '#10B981';
+            case 'En progreso':
+            case 'Confección lista':
+                return '#F59E0B';
+            case 'Pendiente':
+            default:
+                return '#64748B';
+        }
+    };
+
+    const getStatusIcon = (status) => {
+        switch (status) {
+            case 'Completado':
+            case 'Entregado':
+                return 'checkmark-circle';
+            case 'En progreso':
+            case 'Confección lista':
+                return 'time';
+            case 'Pendiente':
+            default:
+                return 'hourglass';
+        }
+    };
+
+    const filteredOrders = orders.filter((order) => {
+        const isCompleted = order.status === 'Completado' || order.status === 'Entregado';
+        if (activeTab === 'active') {
+            return !isCompleted;
+        } else if (activeTab === 'completed') {
+            return isCompleted;
+        }
+        return true;
     });
 
-    const OrderCard = ({ order }) => (
-        <TouchableOpacity 
+    const renderOrder = ({ item }) => (
+        <TouchableOpacity
             style={styles.orderCard}
-            onPress={() => navigation.navigate('OrderDetail', { orderId: order.id })}
+            onPress={() => navigation.navigate('OrderDetail', { orderId: item.id })}
+            activeOpacity={0.85}
         >
             <View style={styles.orderHeader}>
                 <View style={styles.orderInfo}>
-                    <Text style={styles.orderTitle}>Orden #{order.id}</Text>
-                    <Text style={styles.orderDescription}>{order.description}</Text>
-                    <Text style={styles.seamstressName}>Modista: {order.seamstress}</Text>
+                    <Text style={styles.orderItem}>{item.item}</Text>
+                    <Text style={styles.orderSeamstress}>{item.seamstressName || 'Taller de Costura'}</Text>
                 </View>
-                <View style={styles.orderMeta}>
-                    <View style={[styles.statusBadge, { backgroundColor: 
-                        order.status === 'completed' ? Colors.success :
-                        order.status === 'in-progress' ? Colors.warning :
-                        order.status === 'pending' ? Colors.textSecondary : Colors.error
-                    }]}>
-                        <Text style={styles.statusText}>
-                            {order.status === 'completed' ? 'Completado' :
-                             order.status === 'in-progress' ? 'En Progreso' :
-                             order.status === 'pending' ? 'Pendiente' : 'Cancelado'}
-                        </Text>
-                    </View>
-                    <Text style={styles.orderPrice}>${order.price}</Text>
+                <View style={styles.orderStatus}>
+                    <Ionicons
+                        name={getStatusIcon(item.status)}
+                        size={18}
+                        color={getStatusColor(item.status)}
+                    />
+                    <Text style={[styles.statusText, { color: getStatusColor(item.status) }]}>
+                        {item.status}
+                    </Text>
                 </View>
             </View>
-            <View style={styles.orderFooter}>
-                <Text style={styles.orderDate}>{order.date}</Text>
-                <Ionicons name="chevron-forward" size={20} color={Colors.textSecondary} />
-            </View>
-        </TouchableOpacity>
-    );
 
-    const FilterButton = ({ label, value }) => (
-        <TouchableOpacity
-            style={[
-                styles.filterButton,
-                selectedFilter === value && styles.filterButtonActive
-            ]}
-            onPress={() => setSelectedFilter(value)}
-        >
-            <Text style={[
-                styles.filterButtonText,
-                selectedFilter === value && styles.filterButtonTextActive
-            ]}>
-                {label}
-            </Text>
+            <View style={styles.orderDetails}>
+                {item.description ? (
+                    <Text style={styles.orderDescription} numberOfLines={2}>
+                        {item.description}
+                    </Text>
+                ) : null}
+
+                <View style={styles.orderMeta}>
+                    {item.estimatedDelivery ? (
+                        <View style={styles.metaItem}>
+                            <Ionicons name="calendar-outline" size={15} color={Colors.textSecondary} />
+                            <Text style={styles.metaText}>Entrega: {item.estimatedDelivery}</Text>
+                        </View>
+                    ) : null}
+                    <View style={styles.metaItem}>
+                        <Ionicons name="cash-outline" size={15} color={Colors.textSecondary} />
+                        <Text style={styles.metaText}>{item.price || '$0'}</Text>
+                    </View>
+                </View>
+
+                <View style={styles.progressContainer}>
+                    <View style={styles.progressHeader}>
+                        <Text style={styles.progressLabel}>Progreso de confección</Text>
+                        <Text style={styles.progressPercent}>{item.progress || 15}%</Text>
+                    </View>
+                    <View style={styles.progressBar}>
+                        <View
+                            style={[
+                                styles.progressFill,
+                                {
+                                    width: `${Math.min(100, Math.max(10, item.progress || 15))}%`,
+                                    backgroundColor: getStatusColor(item.status),
+                                },
+                            ]}
+                        />
+                    </View>
+                </View>
+            </View>
         </TouchableOpacity>
     );
 
     return (
         <SafeAreaView style={styles.container}>
             <View style={styles.header}>
-                <Text style={styles.title}>Mis Pedidos</Text>
-                <TouchableOpacity onPress={() => navigation.navigate('Map')}>
-                    <Ionicons name="add-circle" size={28} color={Colors.primary} />
+                <Text style={styles.headerTitle}>Mis Pedidos</Text>
+            </View>
+
+            <View style={styles.tabContainer}>
+                <TouchableOpacity
+                    style={[styles.tab, activeTab === 'active' && styles.activeTab]}
+                    onPress={() => setActiveTab('active')}
+                    activeOpacity={0.8}
+                >
+                    <Text style={[styles.tabText, activeTab === 'active' && styles.activeTabText]}>
+                        Activos ({orders.filter((o) => o.status !== 'Completado' && o.status !== 'Entregado').length})
+                    </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                    style={[styles.tab, activeTab === 'completed' && styles.activeTab]}
+                    onPress={() => setActiveTab('completed')}
+                    activeOpacity={0.8}
+                >
+                    <Text style={[styles.tabText, activeTab === 'completed' && styles.activeTabText]}>
+                        Completados ({orders.filter((o) => o.status === 'Completado' || o.status === 'Entregado').length})
+                    </Text>
                 </TouchableOpacity>
             </View>
 
-            {/* Barra de búsqueda */}
-            <View style={styles.searchContainer}>
-                <Ionicons name="search" size={20} color={Colors.textSecondary} />
-                <TextInput
-                    style={styles.searchInput}
-                    placeholder="Buscar pedidos..."
-                    value={searchText}
-                    onChangeText={setSearchText}
+            {loading ? (
+                <View style={styles.centered}>
+                    <ActivityIndicator size="large" color={Colors.primary} />
+                </View>
+            ) : (
+                <FlatList
+                    data={filteredOrders}
+                    renderItem={renderOrder}
+                    keyExtractor={(item) => String(item.id)}
+                    contentContainerStyle={styles.listContent}
+                    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+                    ListEmptyComponent={
+                        <View style={styles.emptyContainer}>
+                            <View style={styles.emptyIconWrap}>
+                                <Ionicons name="shirt-outline" size={40} color={Colors.primary} />
+                            </View>
+                            <Text style={styles.emptyTitle}>
+                                {activeTab === 'active' ? 'No tienes pedidos activos' : 'No tienes pedidos completados'}
+                            </Text>
+                            <Text style={styles.emptySubtitle}>
+                                {activeTab === 'active'
+                                    ? 'Cuando una modista registre una prenda o arreglo para ti, podrás hacer el seguimiento detallado de cada fase aquí.'
+                                    : 'Los pedidos que finalices con tus modistas aparecerán en este historial.'}
+                            </Text>
+                            {activeTab === 'active' && (
+                                <TouchableOpacity
+                                    style={styles.findButton}
+                                    onPress={() => navigation.navigate('Map')}
+                                    activeOpacity={0.85}
+                                >
+                                    <Ionicons name="map-outline" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
+                                    <Text style={styles.findButtonText}>Buscar Modistas Cercanas</Text>
+                                </TouchableOpacity>
+                            )}
+                        </View>
+                    }
                 />
-            </View>
-
-            {/* Filtros */}
-            <View style={styles.filtersContainer}>
-                <FilterButton label="Todos" value="all" />
-                <FilterButton label="Pendientes" value="pending" />
-                <FilterButton label="En Progreso" value="in-progress" />
-                <FilterButton label="Completados" value="completed" />
-            </View>
-
-            {/* Lista de pedidos */}
-            <FlatList
-                data={filteredOrders}
-                renderItem={({ item }) => <OrderCard order={item} />}
-                keyExtractor={(item) => item.id}
-                contentContainerStyle={styles.listContainer}
-                showsVerticalScrollIndicator={false}
-                ListEmptyComponent={() => (
-                    <View style={styles.emptyState}>
-                        <Ionicons name="document-outline" size={48} color={Colors.textSecondary} />
-                        <Text style={styles.emptyText}>No se encontraron pedidos</Text>
-                    </View>
-                )}
-            />
+            )}
         </SafeAreaView>
     );
 };
@@ -156,131 +222,202 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.background,
     },
     header: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: 20,
-        paddingBottom: 10,
+        paddingHorizontal: 20,
+        paddingTop: 16,
+        paddingBottom: 12,
+        backgroundColor: Colors.surface,
+        borderBottomWidth: 1,
+        borderBottomColor: Colors.border,
     },
-    title: {
+    headerTitle: {
         fontSize: 24,
         fontWeight: 'bold',
         color: Colors.text,
     },
-    searchContainer: {
+    tabContainer: {
         flexDirection: 'row',
-        alignItems: 'center',
         backgroundColor: Colors.surface,
-        borderRadius: 12,
-        paddingHorizontal: 15,
-        marginHorizontal: 20,
-        marginBottom: 15,
-        elevation: 2,
+        paddingHorizontal: 20,
+        paddingBottom: 10,
+        borderBottomWidth: 1,
+        borderBottomColor: Colors.border,
     },
-    searchInput: {
+    tab: {
         flex: 1,
-        paddingVertical: 12,
-        paddingHorizontal: 10,
-        fontSize: 16,
-        color: Colors.text,
+        paddingVertical: 10,
+        alignItems: 'center',
+        borderBottomWidth: 2,
+        borderBottomColor: 'transparent',
     },
-    filtersContainer: {
-        flexDirection: 'row',
-        paddingHorizontal: 20,
-        marginBottom: 15,
+    activeTab: {
+        borderBottomColor: Colors.primary,
     },
-    filterButton: {
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 20,
-        backgroundColor: Colors.surface,
-        marginRight: 10,
-        elevation: 1,
-    },
-    filterButtonActive: {
-        backgroundColor: Colors.primary,
-    },
-    filterButtonText: {
-        fontSize: 12,
+    tabText: {
+        fontSize: 14,
+        fontWeight: '600',
         color: Colors.textSecondary,
-        fontWeight: '500',
     },
-    filterButtonTextActive: {
-        color: Colors.surface,
+    activeTabText: {
+        color: Colors.primary,
     },
-    listContainer: {
-        paddingHorizontal: 20,
+    listContent: {
+        padding: 20,
+        paddingBottom: 40,
+    },
+    centered: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     orderCard: {
         backgroundColor: Colors.surface,
-        borderRadius: 12,
-        padding: 15,
-        marginBottom: 15,
+        borderRadius: 16,
+        padding: 16,
+        marginBottom: 16,
         elevation: 2,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.08,
+        shadowRadius: 4,
+        borderWidth: 1,
+        borderColor: '#F1F5F9',
     },
     orderHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        marginBottom: 10,
+        alignItems: 'flex-start',
+        marginBottom: 12,
     },
     orderInfo: {
         flex: 1,
+        paddingRight: 12,
     },
-    orderTitle: {
+    orderItem: {
         fontSize: 16,
         fontWeight: 'bold',
-        color: Colors.text,
-        marginBottom: 5,
-    },
-    orderDescription: {
-        fontSize: 14,
         color: Colors.text,
         marginBottom: 3,
     },
-    seamstressName: {
-        fontSize: 12,
-        color: Colors.textSecondary,
+    orderSeamstress: {
+        fontSize: 13.5,
+        color: Colors.primary,
+        fontWeight: '600',
     },
-    orderMeta: {
-        alignItems: 'flex-end',
-    },
-    statusBadge: {
+    orderStatus: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#F8FAFC',
         paddingHorizontal: 8,
         paddingVertical: 4,
-        borderRadius: 12,
-        marginBottom: 8,
+        borderRadius: 8,
     },
     statusText: {
-        color: Colors.surface,
-        fontSize: 10,
+        fontSize: 12,
         fontWeight: 'bold',
+        marginLeft: 4,
     },
-    orderPrice: {
-        fontSize: 18,
-        fontWeight: 'bold',
-        color: Colors.primary,
+    orderDetails: {
+        marginTop: 4,
     },
-    orderFooter: {
+    orderDescription: {
+        fontSize: 13,
+        color: Colors.textSecondary,
+        lineHeight: 18,
+        marginBottom: 12,
+    },
+    orderMeta: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        marginBottom: 12,
+        paddingTop: 8,
+        borderTopWidth: 1,
+        borderTopColor: '#F1F5F9',
+    },
+    metaItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    metaText: {
+        fontSize: 12.5,
+        color: Colors.textSecondary,
+        marginLeft: 4,
+    },
+    progressContainer: {
+        marginTop: 4,
+    },
+    progressHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        paddingTop: 10,
-        borderTopWidth: 1,
-        borderTopColor: Colors.border,
+        marginBottom: 6,
     },
-    orderDate: {
+    progressLabel: {
         fontSize: 12,
         color: Colors.textSecondary,
+        fontWeight: '500',
     },
-    emptyState: {
+    progressPercent: {
+        fontSize: 12,
+        fontWeight: 'bold',
+        color: Colors.text,
+    },
+    progressBar: {
+        height: 6,
+        backgroundColor: '#E2E8F0',
+        borderRadius: 3,
+        overflow: 'hidden',
+    },
+    progressFill: {
+        height: '100%',
+        borderRadius: 3,
+    },
+    emptyContainer: {
         alignItems: 'center',
         justifyContent: 'center',
         paddingVertical: 60,
+        paddingHorizontal: 20,
     },
-    emptyText: {
+    emptyIconWrap: {
+        width: 72,
+        height: 72,
+        borderRadius: 36,
+        backgroundColor: '#EEF2FF',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: 16,
+    },
+    emptyTitle: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        color: Colors.text,
+        marginBottom: 8,
+        textAlign: 'center',
+    },
+    emptySubtitle: {
+        fontSize: 13.5,
         color: Colors.textSecondary,
-        marginTop: 10,
-        fontSize: 16,
+        textAlign: 'center',
+        lineHeight: 20,
+        marginBottom: 24,
+        paddingHorizontal: 16,
+    },
+    findButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: Colors.primary,
+        paddingHorizontal: 20,
+        paddingVertical: 12,
+        borderRadius: 12,
+        elevation: 3,
+        shadowColor: Colors.primary,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.2,
+        shadowRadius: 6,
+    },
+    findButtonText: {
+        color: '#FFFFFF',
+        fontSize: 14,
+        fontWeight: 'bold',
     },
 });
 
