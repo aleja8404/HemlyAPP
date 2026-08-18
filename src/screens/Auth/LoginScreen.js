@@ -34,8 +34,8 @@ const LoginScreen = ({ navigation, route }) => {
 
     const handleGoogleSuccess = async (googleUser) => {
         try {
-            await loginWithGoogle(googleUser);
-            await SupabaseAuthService.syncProfileToSupabase(googleUser);
+            const effectiveRole = roleFromRoute || googleUser?.role || 'customer';
+            await loginWithGoogle({ ...googleUser, role: effectiveRole }, effectiveRole, true);
         } catch (e) {
             Alert.alert('Error', 'No se pudo iniciar sesión con Google');
         }

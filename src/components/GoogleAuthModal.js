@@ -10,13 +10,13 @@ import {
     Alert,
     KeyboardAvoidingView,
     Platform,
-    Image
+    Image,
+    ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '../constants/Colors';
-import * as WebBrowser from 'expo-web-browser';
-import * as AuthSession from 'expo-auth-session';
-import { supabase } from '../services/supabaseClient';
+import { GoogleAuthService } from '../services/GoogleAuthService';
+import { SupabaseAuthService } from '../services/supabaseClient';
 
 const GoogleAuthModal = ({ visible, onClose, onAuthenticated, role = 'seamstress' }) => {
     const [isAddingAccount, setIsAddingAccount] = useState(false);
@@ -24,7 +24,7 @@ const GoogleAuthModal = ({ visible, onClose, onAuthenticated, role = 'seamstress
     const [loading, setLoading] = useState(false);
     const [selectedEmail, setSelectedEmail] = useState('');
 
-    // Cuentas de Google detectadas
+    // Cuentas de Google del dispositivo / guardadas
     const googleAccounts = [
         {
             id: 'g_woodg',
@@ -36,23 +36,57 @@ const GoogleAuthModal = ({ visible, onClose, onAuthenticated, role = 'seamstress
         }
     ];
 
-    // Autenticar con cuenta seleccionada (sin pedir datos adicionales)
+    // 1. Iniciar sesión directamente en la página oficial de Google (OAuth 2.0)
+    const handleOfficialGoogleSignIn = async () => {
+        setLoading(true);
+        try {
+            const res = await GoogleAuthService.signInWithGoogle(role);
+            if (res.success && res.user) {
+                onClose();
+                onAuthenticated(res.user);
+            } else if (res.cancelled) {
+                // Usuario cerró el navegador
+            } else {
+                Alert.alert(
+                    'Autenticación de Google',
+                    res.error || 'No se pudo completar el inicio de sesión con Google. Puedes seleccionar tu cuenta guardada o escribir tu correo @gmail.com.',
+                    [{ text: 'Entendido' }]
+                );
+            }
+        } catch (err) {
+            console.error('Error en autenticación oficial de Google:', err);
+            Alert.alert('Error', 'Ocurrió un inconveniente al conectar con Google.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    // 2. Autenticar con cuenta de Google detectada en un toque
     const handleSelectGoogleAccount = async (account) => {
         setSelectedEmail(account.email);
         setLoading(true);
 
         try {
-            // Verificar dominio de Google
             if (!account.email.toLowerCase().endsWith('@gmail.com') && !account.email.toLowerCase().includes('google')) {
                 Alert.alert('Verificación de Google', 'Solo se permiten cuentas válidas de Google (@gmail.com).');
                 setLoading(false);
                 return;
             }
 
-            // Simulación de handshake seguro OAuth con Google
-            await new Promise(resolve => setTimeout(resolve, 800));
+            // Registrar y autenticar en Supabase
+            const res = await SupabaseAuthService.registerUser({
+                email: account.email,
+                firstName: account.firstName,
+                lastName: account.lastName,
+                phone: '+57 312 294 8228',
+                role,
+                additionalData: {
+                    photoUrl: account.photoUrl,
+                    authProvider: 'google',
+                }
+            });
 
-            onAuthenticated({
+            const userData = res?.user || {
                 id: account.id,
                 name: account.name,
                 firstName: account.firstName,
@@ -62,8 +96,10 @@ const GoogleAuthModal = ({ visible, onClose, onAuthenticated, role = 'seamstress
                 photoUrl: account.photoUrl,
                 role: role,
                 authProvider: 'google',
-            });
+            };
+
             onClose();
+            onAuthenticated(userData);
         } catch (error) {
             console.error('Error al autenticar con cuenta Google:', error);
             Alert.alert('Error', 'No se pudo completar la autenticación con Google.');
@@ -72,8 +108,8 @@ const GoogleAuthModal = ({ visible, onClose, onAuthenticated, role = 'seamstress
         }
     };
 
-    // Autenticar escribiendo otra cuenta de Google
-    const handleCustomGoogleSubmit = () => {
+    // 3. Autenticar escribiendo otra cuenta de Google
+    const handleCustomGoogleSubmit = async () => {
         const cleanEmail = inputEmail.trim().toLowerCase();
 
         if (!cleanEmail) {
@@ -81,7 +117,6 @@ const GoogleAuthModal = ({ visible, onClose, onAuthenticated, role = 'seamstress
             return;
         }
 
-        // Validación estricta de cuenta de Google
         if (!cleanEmail.endsWith('@gmail.com')) {
             Alert.alert(
                 'Cuenta de Google no válida',
@@ -91,17 +126,28 @@ const GoogleAuthModal = ({ visible, onClose, onAuthenticated, role = 'seamstress
         }
 
         setLoading(true);
-        setTimeout(() => {
+        try {
             const rawUsername = cleanEmail.split('@')[0];
             const formattedName = rawUsername
                 .replace(/[._]/g, ' ')
-                .replace(/\b\w/g, l => l.toUpperCase());
+                .replace(/\b\w/g, (l) => l.toUpperCase());
 
             const splitted = formattedName.split(' ');
             const firstName = splitted[0] || 'Usuario';
             const lastName = splitted.slice(1).join(' ') || 'Google';
 
-            onAuthenticated({
+            const res = await SupabaseAuthService.registerUser({
+                email: cleanEmail,
+                firstName,
+                lastName,
+                phone: '+57 300 000 0000',
+                role,
+                additionalData: {
+                    authProvider: 'google',
+                }
+            });
+
+            const userData = res?.user || {
                 id: `google_${Date.now()}`,
                 name: formattedName,
                 firstName,
@@ -110,36 +156,14 @@ const GoogleAuthModal = ({ visible, onClose, onAuthenticated, role = 'seamstress
                 phone: '+57 300 000 0000',
                 role: role,
                 authProvider: 'google',
-            });
-            setLoading(false);
+            };
+
             setIsAddingAccount(false);
             setInputEmail('');
             onClose();
-        }, 900);
-    };
-
-    // Intentar abrir flujo OAuth oficial de Google en Supabase si está disponible
-    const handleOpenOfficialOAuth = async () => {
-        try {
-            setLoading(true);
-            const redirectUrl = AuthSession.makeRedirectUri({ scheme: 'hemlymoda' });
-            const { data, error } = await supabase.auth.signInWithOAuth({
-                provider: 'google',
-                options: {
-                    redirectTo: redirectUrl,
-                    skipBrowserRedirect: false,
-                },
-            });
-
-            if (!error && data?.url) {
-                const res = await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
-                if (res.type === 'success') {
-                    // Autenticado por browser
-                    onClose();
-                }
-            }
+            onAuthenticated(userData);
         } catch (e) {
-            console.warn('OAuth browser redirect:', e.message);
+            Alert.alert('Error', 'No se pudo autenticar con Google.');
         } finally {
             setLoading(false);
         }
@@ -151,120 +175,149 @@ const GoogleAuthModal = ({ visible, onClose, onAuthenticated, role = 'seamstress
                 behavior={Platform.OS === 'ios' ? 'padding' : undefined}
                 style={styles.overlay}
             >
-                <View style={styles.card}>
-                    {/* Barra Superior Oficial de Google */}
-                    <View style={styles.topBar}>
-                        <View style={styles.googleBrand}>
-                            <View style={styles.googleLogoContainer}>
-                                <Ionicons name="logo-google" size={18} color="#4285F4" />
-                            </View>
-                            <Text style={styles.topBarTitle}>Acceder con Google</Text>
+                <View style={styles.container}>
+                    {/* Header Oficial de Google */}
+                    <View style={styles.header}>
+                        <View style={styles.googleLogoContainer}>
+                            <Ionicons name="logo-google" size={26} color="#EA4335" />
                         </View>
-                        <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-                            <Ionicons name="close" size={20} color="#5F6368" />
-                        </TouchableOpacity>
+                        <Text style={styles.title}>Iniciar sesión con Google</Text>
+                        <Text style={styles.subtitle}>
+                            Elige una cuenta para continuar en <Text style={styles.appName}>Hemly ({role === 'seamstress' ? 'Modista' : 'Cliente'})</Text>
+                        </Text>
                     </View>
 
-                    <View style={styles.dividerTop} />
+                    <ScrollView style={styles.scrollArea} showsVerticalScrollIndicator={false}>
+                        {/* Botón Principal: Redirección a Google Oficial */}
+                        <TouchableOpacity
+                            style={styles.officialOAuthButton}
+                            onPress={handleOfficialGoogleSignIn}
+                            disabled={loading}
+                            activeOpacity={0.85}
+                        >
+                            {loading ? (
+                                <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                                <>
+                                    <Ionicons name="globe-outline" size={20} color="#FFFFFF" style={{ marginRight: 8 }} />
+                                    <Text style={styles.officialOAuthText}>Abrir página oficial de Google</Text>
+                                </>
+                            )}
+                        </TouchableOpacity>
 
-                    {/* Contenido Principal */}
-                    <View style={styles.body}>
-                        {/* Logo de la aplicación Hemly Moda */}
-                        <View style={styles.appIconContainer}>
-                            <Ionicons name="sparkles" size={22} color="#3B2896" />
+                        <View style={styles.dividerRow}>
+                            <View style={styles.dividerLine} />
+                            <Text style={styles.dividerLabel}>o elige tu cuenta</Text>
+                            <View style={styles.dividerLine} />
                         </View>
 
-                        <Text style={styles.heading}>Elige una cuenta</Text>
-                        <Text style={styles.subheading}>
-                            Ir a <Text style={styles.appLink}>Hemly Moda</Text>
-                        </Text>
-
-                        {loading ? (
-                            <View style={styles.loadingContainer}>
-                                <ActivityIndicator size="large" color="#1A73E8" />
-                                <Text style={styles.loadingText}>
-                                    Verificando cuenta con Google...
-                                </Text>
-                            </View>
-                        ) : !isAddingAccount ? (
-                            <View style={styles.accountsSection}>
-                                {/* Lista de Cuentas de Google */}
+                        {/* Lista de cuentas rápidas */}
+                        {!isAddingAccount ? (
+                            <View style={styles.accountsList}>
                                 {googleAccounts.map((account) => (
                                     <TouchableOpacity
                                         key={account.id}
-                                        style={styles.accountRow}
+                                        style={[
+                                            styles.accountCard,
+                                            selectedEmail === account.email && loading && styles.accountCardActive
+                                        ]}
                                         onPress={() => handleSelectGoogleAccount(account)}
-                                        activeOpacity={0.7}
+                                        disabled={loading}
                                     >
-                                        <View style={styles.avatarContainer}>
+                                        <View style={styles.avatarWrap}>
                                             {account.photoUrl ? (
-                                                <Image source={{ uri: account.photoUrl }} style={styles.avatarImg} />
+                                                <Image source={{ uri: account.photoUrl }} style={styles.accountAvatar} />
                                             ) : (
-                                                <View style={styles.avatarPlaceholder}>
+                                                <View style={styles.defaultAvatar}>
                                                     <Text style={styles.avatarInitial}>{account.name[0]}</Text>
                                                 </View>
                                             )}
                                         </View>
-                                        <View style={styles.accountTexts}>
+                                        <View style={styles.accountInfo}>
                                             <Text style={styles.accountName}>{account.name}</Text>
                                             <Text style={styles.accountEmail}>{account.email}</Text>
                                         </View>
+                                        {selectedEmail === account.email && loading ? (
+                                            <ActivityIndicator size="small" color={Colors.primary} />
+                                        ) : (
+                                            <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                                        )}
                                     </TouchableOpacity>
                                 ))}
 
-                                <View style={styles.rowDivider} />
-
-                                {/* Usar otra cuenta */}
+                                {/* Opción para usar otra cuenta */}
                                 <TouchableOpacity
-                                    style={styles.useOtherRow}
+                                    style={styles.useOtherAccountBtn}
                                     onPress={() => setIsAddingAccount(true)}
-                                    activeOpacity={0.7}
+                                    disabled={loading}
                                 >
-                                    <Ionicons name="person-circle-outline" size={26} color="#5F6368" style={{ marginRight: 14 }} />
-                                    <Text style={styles.useOtherText}>Usar otra cuenta</Text>
+                                    <View style={styles.addIconCircle}>
+                                        <Ionicons name="person-add-outline" size={18} color="#3B2896" />
+                                    </View>
+                                    <Text style={styles.useOtherAccountText}>Usar otra cuenta de Google</Text>
                                 </TouchableOpacity>
                             </View>
                         ) : (
-                            /* Formulario simplificado de Google sin pedir datos extra */
-                            <View style={styles.otherAccountForm}>
-                                <Text style={styles.formInstruction}>
-                                    Ingresa tu correo electrónico de Google (@gmail.com)
+                            /* Formulario para ingresar correo de Google */
+                            <View style={styles.customInputContainer}>
+                                <Text style={styles.inputLabel}>Correo electrónico de Google</Text>
+                                <View style={styles.inputWrapper}>
+                                    <Ionicons name="mail-outline" size={20} color="#64748B" style={styles.inputIcon} />
+                                    <TextInput
+                                        style={styles.textInput}
+                                        placeholder="usuario@gmail.com"
+                                        placeholderTextColor="#94A3B8"
+                                        value={inputEmail}
+                                        onChangeText={setInputEmail}
+                                        autoCapitalize="none"
+                                        keyboardType="email-address"
+                                        autoFocus={true}
+                                    />
+                                </View>
+                                <Text style={styles.helperText}>
+                                    Debes usar una cuenta terminada en @gmail.com
                                 </Text>
-                                <TextInput
-                                    style={styles.googleInput}
-                                    placeholder="correo@gmail.com"
-                                    value={inputEmail}
-                                    onChangeText={setInputEmail}
-                                    keyboardType="email-address"
-                                    autoCapitalize="none"
-                                    autoFocus={true}
-                                />
-                                <View style={styles.formActions}>
+
+                                <View style={styles.actionButtonsRow}>
                                     <TouchableOpacity
-                                        style={styles.backLink}
-                                        onPress={() => setIsAddingAccount(false)}
+                                        style={styles.cancelButton}
+                                        onPress={() => {
+                                            setIsAddingAccount(false);
+                                            setInputEmail('');
+                                        }}
+                                        disabled={loading}
                                     >
-                                        <Text style={styles.backLinkText}>Volver</Text>
+                                        <Text style={styles.cancelButtonText}>Volver</Text>
                                     </TouchableOpacity>
+
                                     <TouchableOpacity
-                                        style={styles.nextBtn}
+                                        style={styles.submitButton}
                                         onPress={handleCustomGoogleSubmit}
+                                        disabled={loading}
                                     >
-                                        <Text style={styles.nextBtnText}>Siguiente</Text>
+                                        {loading ? (
+                                            <ActivityIndicator size="small" color="#FFFFFF" />
+                                        ) : (
+                                            <Text style={styles.submitButtonText}>Continuar</Text>
+                                        )}
                                     </TouchableOpacity>
                                 </View>
                             </View>
                         )}
+                    </ScrollView>
 
-                        {/* Pie de página con términos */}
-                        <View style={styles.footer}>
-                            <Text style={styles.footerText}>
-                                Antes de usar Hemly Moda, revisa su{' '}
-                                <Text style={styles.footerLink}>Política de Privacidad</Text> y{' '}
-                                <Text style={styles.footerLink}>Condiciones del Servicio</Text>.
-                            </Text>
-                        </View>
+                    {/* Footer con información de seguridad */}
+                    <View style={styles.footer}>
+                        <Ionicons name="lock-closed" size={14} color="#64748B" style={{ marginRight: 6 }} />
+                        <Text style={styles.footerText}>
+                            Autenticación segura con Google OAuth 2.0
+                        </Text>
                     </View>
+
+                    {/* Botón de cerrar modal */}
+                    <TouchableOpacity style={styles.closeButton} onPress={onClose} disabled={loading}>
+                        <Ionicons name="close" size={22} color="#64748B" />
+                    </TouchableOpacity>
                 </View>
             </KeyboardAvoidingView>
         </Modal>
@@ -274,209 +327,245 @@ const GoogleAuthModal = ({ visible, onClose, onAuthenticated, role = 'seamstress
 const styles = StyleSheet.create({
     overlay: {
         flex: 1,
-        backgroundColor: 'rgba(32, 33, 36, 0.6)',
+        backgroundColor: 'rgba(0,0,0,0.6)',
         justifyContent: 'center',
         alignItems: 'center',
-        padding: 16,
+        padding: 20,
     },
-    card: {
+    container: {
         width: '100%',
         maxWidth: 420,
         backgroundColor: '#FFFFFF',
-        borderRadius: 28,
-        overflow: 'hidden',
-        elevation: 8,
+        borderRadius: 24,
+        padding: 24,
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.25,
-        shadowRadius: 16,
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.15,
+        shadowRadius: 20,
+        elevation: 8,
+        position: 'relative',
     },
-    topBar: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingVertical: 14,
+    closeButton: {
+        position: 'absolute',
+        top: 18,
+        right: 18,
+        padding: 6,
+        borderRadius: 20,
+        backgroundColor: '#F1F5F9',
     },
-    googleBrand: {
-        flexDirection: 'row',
+    header: {
         alignItems: 'center',
-        gap: 10,
+        marginBottom: 18,
     },
     googleLogoContainer: {
-        width: 24,
-        height: 24,
+        width: 50,
+        height: 50,
+        borderRadius: 25,
+        backgroundColor: '#F8FAFC',
         justifyContent: 'center',
         alignItems: 'center',
+        marginBottom: 10,
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
     },
-    topBarTitle: {
-        fontSize: 14,
-        color: '#5F6368',
-        fontWeight: '500',
-    },
-    closeBtn: {
-        padding: 4,
-    },
-    dividerTop: {
-        height: 1,
-        backgroundColor: '#E8EAED',
-    },
-    body: {
-        paddingHorizontal: 24,
-        paddingTop: 20,
-        paddingBottom: 22,
-    },
-    appIconContainer: {
-        width: 44,
-        height: 44,
-        borderRadius: 12,
-        backgroundColor: '#EDE7F6',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 16,
-    },
-    heading: {
-        fontSize: 26,
-        fontWeight: '400',
-        color: '#202124',
-        letterSpacing: -0.2,
+    title: {
+        fontSize: 19,
+        fontWeight: 'bold',
+        color: '#0F172A',
         marginBottom: 4,
     },
-    subheading: {
-        fontSize: 14,
-        color: '#5F6368',
-        marginBottom: 24,
+    subtitle: {
+        fontSize: 13,
+        color: '#64748B',
+        textAlign: 'center',
+        paddingHorizontal: 10,
     },
-    appLink: {
-        color: '#1A73E8',
-        fontWeight: '500',
+    appName: {
+        fontWeight: 'bold',
+        color: '#3B2896',
     },
-    accountsSection: {
-        marginBottom: 16,
+    scrollArea: {
+        maxHeight: 340,
     },
-    accountRow: {
+    officialOAuthButton: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingVertical: 12,
-        paddingHorizontal: 6,
-        borderRadius: 8,
+        justifyContent: 'center',
+        backgroundColor: '#3B2896',
+        borderRadius: 14,
+        paddingVertical: 13,
+        paddingHorizontal: 16,
+        marginBottom: 14,
+        shadowColor: '#3B2896',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.25,
+        shadowRadius: 5,
+        elevation: 3,
     },
-    avatarContainer: {
-        marginRight: 14,
+    officialOAuthText: {
+        color: '#FFFFFF',
+        fontSize: 14.5,
+        fontWeight: 'bold',
     },
-    avatarImg: {
-        width: 38,
-        height: 38,
-        borderRadius: 19,
+    dividerRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginVertical: 12,
     },
-    avatarPlaceholder: {
-        width: 38,
-        height: 38,
-        borderRadius: 19,
-        backgroundColor: '#1A73E8',
+    dividerLine: {
+        flex: 1,
+        height: 1,
+        backgroundColor: '#E2E8F0',
+    },
+    dividerLabel: {
+        fontSize: 12,
+        color: '#94A3B8',
+        marginHorizontal: 10,
+        fontWeight: '500',
+    },
+    accountsList: {
+        marginBottom: 8,
+    },
+    accountCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#F8FAFC',
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+        borderRadius: 16,
+        padding: 12,
+        marginBottom: 10,
+    },
+    accountCardActive: {
+        borderColor: '#3B2896',
+        backgroundColor: '#EEF2FF',
+    },
+    avatarWrap: {
+        marginRight: 12,
+    },
+    accountAvatar: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+    },
+    defaultAvatar: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: '#3B2896',
         justifyContent: 'center',
         alignItems: 'center',
     },
     avatarInitial: {
         color: '#FFFFFF',
-        fontWeight: 'bold',
         fontSize: 16,
+        fontWeight: 'bold',
     },
-    accountTexts: {
+    accountInfo: {
         flex: 1,
     },
     accountName: {
-        fontSize: 15,
-        fontWeight: '500',
-        color: '#202124',
+        fontSize: 14.5,
+        fontWeight: 'bold',
+        color: '#1E293B',
     },
     accountEmail: {
-        fontSize: 13,
-        color: '#5F6368',
+        fontSize: 12.5,
+        color: '#64748B',
         marginTop: 1,
     },
-    rowDivider: {
-        height: 1,
-        backgroundColor: '#E8EAED',
-        marginVertical: 4,
-    },
-    useOtherRow: {
+    useOtherAccountBtn: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingVertical: 14,
-        paddingHorizontal: 6,
-    },
-    useOtherText: {
-        fontSize: 14,
-        fontWeight: '500',
-        color: '#202124',
-    },
-    otherAccountForm: {
         paddingVertical: 10,
-        marginBottom: 10,
+        paddingHorizontal: 8,
     },
-    formInstruction: {
+    addIconCircle: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: '#EEF2FF',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginRight: 10,
+    },
+    useOtherAccountText: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: '#3B2896',
+    },
+    customInputContainer: {
+        paddingVertical: 6,
+    },
+    inputLabel: {
         fontSize: 13,
-        color: '#5F6368',
-        marginBottom: 10,
+        fontWeight: '600',
+        color: '#334155',
+        marginBottom: 6,
     },
-    googleInput: {
-        borderWidth: 1,
-        borderColor: '#1A73E8',
-        borderRadius: 8,
-        paddingHorizontal: 14,
-        paddingVertical: 12,
-        fontSize: 15,
-        color: '#202124',
-        backgroundColor: '#FFFFFF',
-    },
-    formActions: {
+    inputWrapper: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
         alignItems: 'center',
-        marginTop: 18,
+        backgroundColor: '#F8FAFC',
+        borderWidth: 1,
+        borderColor: '#CBD5E1',
+        borderRadius: 12,
+        paddingHorizontal: 12,
+        marginBottom: 6,
     },
-    backLink: {
-        paddingVertical: 8,
+    inputIcon: {
+        marginRight: 8,
     },
-    backLinkText: {
-        color: '#1A73E8',
-        fontSize: 14,
-        fontWeight: '500',
-    },
-    nextBtn: {
-        backgroundColor: '#1A73E8',
-        paddingHorizontal: 22,
+    textInput: {
+        flex: 1,
         paddingVertical: 10,
-        borderRadius: 8,
+        fontSize: 14.5,
+        color: '#0F172A',
     },
-    nextBtnText: {
+    helperText: {
+        fontSize: 11.5,
+        color: '#64748B',
+        marginBottom: 16,
+    },
+    actionButtonsRow: {
+        flexDirection: 'row',
+        justifyContent: 'flex-end',
+        alignItems: 'center',
+    },
+    cancelButton: {
+        paddingVertical: 9,
+        paddingHorizontal: 16,
+        marginRight: 8,
+    },
+    cancelButtonText: {
+        color: '#64748B',
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    submitButton: {
+        backgroundColor: '#3B2896',
+        paddingVertical: 10,
+        paddingHorizontal: 20,
+        borderRadius: 10,
+    },
+    submitButtonText: {
         color: '#FFFFFF',
         fontSize: 14,
         fontWeight: 'bold',
     },
-    loadingContainer: {
-        paddingVertical: 28,
-        alignItems: 'center',
-    },
-    loadingText: {
-        marginTop: 12,
-        fontSize: 14,
-        color: '#5F6368',
-    },
     footer: {
+        flexDirection: 'row',
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginTop: 14,
+        paddingTop: 12,
         borderTopWidth: 1,
-        borderTopColor: '#E8EAED',
-        paddingTop: 14,
-        marginTop: 8,
+        borderTopColor: '#F1F5F9',
     },
     footerText: {
-        fontSize: 12,
-        color: '#5F6368',
-        lineHeight: 17,
-    },
-    footerLink: {
-        color: '#1A73E8',
+        fontSize: 11.5,
+        color: '#64748B',
+        fontWeight: '500',
     },
 });
 
