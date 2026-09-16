@@ -106,7 +106,7 @@ const ChatListScreen = ({ navigation }) => {
     );
 
     return (
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <View style={styles.header}>
                 <Text style={styles.headerTitle}>Mensajes</Text>
                 <TouchableOpacity onPress={() => navigation.navigate('Map')}>
@@ -137,6 +137,7 @@ const ChatListScreen = ({ navigation }) => {
                     renderItem={renderConversation}
                     keyExtractor={(item) => item.id.toString()}
                     style={styles.conversationsList}
+                    contentContainerStyle={{ paddingBottom: 24 }}
                     showsVerticalScrollIndicator={false}
                     refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[Colors.primary]} />}
                     ListEmptyComponent={() => (

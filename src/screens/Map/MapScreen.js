@@ -9,9 +9,10 @@ import {
     ActivityIndicator,
     Linking,
     ScrollView,
+    TextInput,
 } from 'react-native';
 import { Colors } from '../../constants/Colors';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
@@ -51,10 +52,12 @@ function parseCoordsFromAddress(addressStr) {
 }
 
 const MapScreen = ({ navigation }) => {
+    const insets = useSafeAreaInsets();
     const [region, setRegion] = useState(null);
     const [userLocation, setUserLocation] = useState(null);
     const [seamstresses, setSeamstresses] = useState([]);
     const [selectedSeamstress, setSelectedSeamstress] = useState(null);
+    const [searchQuery, setSearchQuery] = useState('');
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
 
@@ -100,13 +103,11 @@ const MapScreen = ({ navigation }) => {
                         let mLat = null;
                         let mLon = null;
 
-                        // 1. Extraer coordenadas GPS precisas si fueron capturadas
                         const parsed = parseCoordsFromAddress(m.direccion);
                         if (parsed) {
                             mLat = parsed.latitude;
                             mLon = parsed.longitude;
                         } else if (m.direccion && m.direccion.length > 4) {
-                            // 2. Intentar geocodificar la dirección en cualquier país
                             try {
                                 const cleanAddr = m.direccion.replace(/\[.*?\]/g, '').replace(/GPS:.*?(\)|$)/g, '').trim();
                                 const geo = await Location.geocodeAsync(cleanAddr);
@@ -119,7 +120,6 @@ const MapScreen = ({ navigation }) => {
                             }
                         }
 
-                        // 3. Si no tiene coordenadas, situar alrededor de la ubicación del usuario para visibilidad
                         if (!mLat || !mLon || !isValidCoordinates(mLat, mLon)) {
                             const offsetLat = ((index % 3) - 1) * 0.006;
                             const offsetLon = (((index + 1) % 3) - 1) * 0.006;
@@ -145,7 +145,12 @@ const MapScreen = ({ navigation }) => {
                             name: `${m.nombres || ''} ${m.apellidos || ''}`.trim() || m.email?.split('@')[0] || 'Modista Profesional',
                             email: m.email,
                             phone: m.telefono || '+57 300 123 4567',
-                            address: m.direccion?.replace(/GPS:.*?(\)|$)/g, '').replace(/\[|\]/g, '').trim() || 'Taller de Costura',
+                            address: (m.direccion || 'Taller de Costura')
+                                .replace(/GPS:.*?(\)|$)/g, '')
+                                .replace(/\[|\]/g, '')
+                                .replace(/\(.*?\)/g, '')
+                                .replace(/\s*\($/, '')
+                                .trim() || 'Taller de Costura',
                             specialty: m.especialidad || 'Moda Femenina y Alta Costura',
                             description: m.descripcion || 'Especialista en vestidos y arreglos a medida.',
                             rating: 4.9,
@@ -219,6 +224,24 @@ const MapScreen = ({ navigation }) => {
         });
     };
 
+    const handleOpenProfile = (seamstress) => {
+        if (!seamstress) return;
+        navigation.navigate('SeamstressDetail', {
+            seamstressId: String(seamstress.id),
+            seamstress,
+        });
+    };
+
+    const filteredSeamstresses = seamstresses.filter((s) => {
+        if (!searchQuery.trim()) return true;
+        const q = searchQuery.toLowerCase();
+        return (
+            s.name.toLowerCase().includes(q) ||
+            s.specialty.toLowerCase().includes(q) ||
+            s.address.toLowerCase().includes(q)
+        );
+    });
+
     if (loading || !region) {
         return (
             <View style={styles.loadingContainer}>
@@ -229,7 +252,7 @@ const MapScreen = ({ navigation }) => {
     }
 
     return (
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             {/* Map View */}
             <MapView
                 provider={PROVIDER_GOOGLE}
@@ -238,7 +261,7 @@ const MapScreen = ({ navigation }) => {
                 showsUserLocation={true}
                 showsMyLocationButton={true}
             >
-                {seamstresses.map((s) => {
+                {filteredSeamstresses.map((s) => {
                     const isSelected = selectedSeamstress?.id === s.id;
                     return (
                         <Marker
@@ -259,41 +282,68 @@ const MapScreen = ({ navigation }) => {
                 })}
             </MapView>
 
-            {/* Header Top Controls */}
-            <View style={styles.topHeader}>
-                <TouchableOpacity
-                    style={styles.circleButton}
-                    onPress={() => navigation.goBack()}
-                    activeOpacity={0.8}
-                >
-                    <Ionicons name="arrow-back" size={22} color="#1E293B" />
-                </TouchableOpacity>
+            {/* Header Top Controls & Search Bar */}
+            <View style={[styles.topHeaderContainer, { top: Math.max(insets.top, Platform.OS === 'ios' ? 16 : 14) + 6 }]}>
+                <View style={styles.searchBarBox}>
+                    <TouchableOpacity
+                        style={styles.searchBackBtn}
+                        onPress={() => navigation.goBack()}
+                        activeOpacity={0.8}
+                    >
+                        <Ionicons name="arrow-back" size={20} color="#1E293B" />
+                    </TouchableOpacity>
 
-                <View style={styles.headerBadge}>
-                    <Ionicons name="location" size={16} color="#3B2896" style={{ marginRight: 6 }} />
-                    <Text style={styles.headerBadgeText}>
-                        {seamstresses.length} {seamstresses.length === 1 ? 'Modista cerca' : 'Modistas cerca'}
-                    </Text>
+                    <Ionicons name="search" size={18} color="#3B2896" style={{ marginRight: 6 }} />
+
+                    <TextInput
+                        style={styles.searchInputText}
+                        placeholder="Buscar modista, especialidad..."
+                        placeholderTextColor="#94A3B8"
+                        value={searchQuery}
+                        onChangeText={(txt) => {
+                            setSearchQuery(txt);
+                            const matches = seamstresses.filter((s) => {
+                                const q = txt.toLowerCase();
+                                return (
+                                    s.name.toLowerCase().includes(q) ||
+                                    s.specialty.toLowerCase().includes(q) ||
+                                    s.address.toLowerCase().includes(q)
+                                );
+                            });
+                            if (matches.length > 0) {
+                                setSelectedSeamstress(matches[0]);
+                            }
+                        }}
+                    />
+
+                    {searchQuery.length > 0 ? (
+                        <TouchableOpacity onPress={() => setSearchQuery('')} style={{ padding: 4 }}>
+                            <Ionicons name="close-circle" size={18} color="#94A3B8" />
+                        </TouchableOpacity>
+                    ) : (
+                        <TouchableOpacity
+                            onPress={() => {
+                                setRefreshing(true);
+                                loadMapData();
+                            }}
+                            style={{ padding: 4 }}
+                        >
+                            <Ionicons name="refresh" size={18} color="#3B2896" />
+                        </TouchableOpacity>
+                    )}
                 </View>
-
-                <TouchableOpacity
-                    style={styles.circleButton}
-                    onPress={() => {
-                        setRefreshing(true);
-                        loadMapData();
-                    }}
-                    activeOpacity={0.8}
-                >
-                    <Ionicons name="refresh" size={20} color="#1E293B" />
-                </TouchableOpacity>
             </View>
 
             {/* Floating Workshop Detail Card at Bottom */}
             {selectedSeamstress && (
-                <View style={styles.bottomCardContainer}>
+                <View style={[styles.bottomCardContainer, { bottom: 14 }]}>
                     <View style={styles.workshopCard}>
-                        {/* Header Row */}
-                        <View style={styles.cardHeader}>
+                        {/* Header Row (Clickable to open Seamstress Profile) */}
+                        <TouchableOpacity
+                            style={styles.cardHeader}
+                            onPress={() => handleOpenProfile(selectedSeamstress)}
+                            activeOpacity={0.85}
+                        >
                             <View style={styles.avatarCircle}>
                                 <Text style={styles.avatarLetter}>
                                     {selectedSeamstress.name.charAt(0).toUpperCase()}
@@ -310,13 +360,9 @@ const MapScreen = ({ navigation }) => {
                                 <Text style={styles.specialtyText} numberOfLines={1}>
                                     {selectedSeamstress.specialty}
                                 </Text>
+                                <Text style={styles.viewProfileLink}>Ver Perfil de Modista →</Text>
                             </View>
-
-                            <View style={styles.ratingBadge}>
-                                <Ionicons name="star" size={13} color="#F59E0B" style={{ marginRight: 3 }} />
-                                <Text style={styles.ratingValue}>{selectedSeamstress.rating}</Text>
-                            </View>
-                        </View>
+                        </TouchableOpacity>
 
                         {/* Location Details */}
                         <View style={styles.locationRow}>
@@ -333,11 +379,11 @@ const MapScreen = ({ navigation }) => {
                         <View style={styles.actionButtonsRow}>
                             <TouchableOpacity
                                 style={styles.callButton}
-                                onPress={() => handleCall(selectedSeamstress.phone)}
+                                onPress={() => handleOpenProfile(selectedSeamstress)}
                                 activeOpacity={0.8}
                             >
-                                <Ionicons name="call" size={16} color="#3B2896" />
-                                <Text style={styles.callButtonText}>Llamar</Text>
+                                <Ionicons name="person-outline" size={15} color="#3B2896" style={{ marginRight: 4 }} />
+                                <Text style={styles.callButtonText}>Perfil</Text>
                             </TouchableOpacity>
 
                             <TouchableOpacity
@@ -345,8 +391,8 @@ const MapScreen = ({ navigation }) => {
                                 onPress={() => handleChat(selectedSeamstress)}
                                 activeOpacity={0.85}
                             >
-                                <Ionicons name="chatbubble-ellipses" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
-                                <Text style={styles.chatButtonText}>Chatear con Modista</Text>
+                                <Ionicons name="chatbubble-ellipses" size={15} color="#FFFFFF" style={{ marginRight: 4 }} />
+                                <Text style={styles.chatButtonText}>Chatear</Text>
                             </TouchableOpacity>
                         </View>
                     </View>
@@ -377,6 +423,39 @@ const styles = StyleSheet.create({
         fontSize: 15,
         color: '#64748B',
         fontWeight: '600',
+    },
+    topHeaderContainer: {
+        position: 'absolute',
+        top: Platform.OS === 'ios' ? 16 : 14,
+        left: 16,
+        right: 16,
+        zIndex: 10,
+    },
+    searchBarBox: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 24,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        elevation: 6,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.15,
+        shadowRadius: 6,
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+    },
+    searchBackBtn: {
+        padding: 6,
+        marginRight: 6,
+    },
+    searchInputText: {
+        flex: 1,
+        fontSize: 14,
+        color: '#1E293B',
+        fontWeight: '500',
+        paddingVertical: 2,
     },
     topHeader: {
         position: 'absolute',
@@ -437,7 +516,7 @@ const styles = StyleSheet.create({
     },
     bottomCardContainer: {
         position: 'absolute',
-        bottom: 24,
+        bottom: Platform.OS === 'ios' ? 98 : 84,
         left: 16,
         right: 16,
         zIndex: 10,

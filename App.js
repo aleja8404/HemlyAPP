@@ -1,9 +1,9 @@
-console.log('App.js: Bundle is starting execution...');
 import React from 'react';
+import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
-import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { ActivityIndicator, View, Text } from 'react-native';
+import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { Colors } from './src/constants/Colors';
 
 // Navigation imports
 import AuthNavigator from './src/navigation/AuthNavigator';
@@ -11,38 +11,46 @@ import CustomerAppNavigator from './src/navigation/CustomerAppNavigator';
 import SeamstressAppNavigator from './src/navigation/SeamstressAppNavigator';
 
 const RootNavigator = () => {
-  const { user, loading } = useAuth();
+    const { user, loading } = useAuth();
 
-  if (loading) {
-    console.log('App: Still loading...');
+    if (loading) {
+        return (
+            <View style={styles.loadingContainer}>
+                <ActivityIndicator size="large" color={Colors.primary} />
+            </View>
+        );
+    }
+
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'yellow' }}>
-        <ActivityIndicator size="large" color="blue" />
-        <Text style={{ marginTop: 20, fontSize: 20, color: 'black' }}>Cargando Aplicación...</Text>
-        <Text style={{ marginTop: 10, color: 'red' }}>Si ves esto, la app está viva.</Text>
-      </View>
+        <NavigationContainer>
+            {user ? (
+                user.role === 'customer' ? (
+                    <CustomerAppNavigator />
+                ) : (
+                    <SeamstressAppNavigator />
+                )
+            ) : (
+                <AuthNavigator />
+            )}
+        </NavigationContainer>
     );
-  }
-
-  return (
-    <NavigationContainer>
-      {user ? (
-        user.role === 'customer' ? 
-          <CustomerAppNavigator /> : 
-          <SeamstressAppNavigator />
-      ) : (
-        <AuthNavigator />
-      )}
-    </NavigationContainer>
-  );
 };
 
 export default function App() {
-  return (
-    <SafeAreaProvider>
-      <AuthProvider>
-        <RootNavigator />
-      </AuthProvider>
-    </SafeAreaProvider>
-  );
+    return (
+        <SafeAreaProvider>
+            <AuthProvider>
+                <RootNavigator />
+            </AuthProvider>
+        </SafeAreaProvider>
+    );
 }
+
+const styles = StyleSheet.create({
+    loadingContainer: {
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+    },
+});

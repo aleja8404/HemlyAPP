@@ -166,13 +166,25 @@ const OrderDetailScreen = ({ navigation, route }) => {
                 <View style={styles.seamstressCard}>
                     <Text style={styles.cardTitle}>Modista</Text>
                     <View style={styles.seamstressInfo}>
-                        <View style={styles.seamstressDetails}>
-                            <Text style={styles.seamstressName}>{order.seamstress.name}</Text>
+                        <TouchableOpacity
+                            style={styles.seamstressDetails}
+                            onPress={() =>
+                                navigation.navigate('SeamstressDetail', {
+                                    seamstressId: String(order.seamstress?.id || order.seamstressId || '1'),
+                                    seamstress: order.seamstress,
+                                })
+                            }
+                            activeOpacity={0.8}
+                        >
+                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                <Text style={styles.seamstressName}>{order.seamstress.name}</Text>
+                                <Ionicons name="chevron-forward" size={16} color={Colors.primary} style={{ marginLeft: 4 }} />
+                            </View>
                             <View style={styles.seamstressRating}>
                                 <Ionicons name="star" size={16} color={Colors.warning} />
                                 <Text style={styles.ratingText}>{order.seamstress.rating}</Text>
                             </View>
-                        </View>
+                        </TouchableOpacity>
                         <View style={styles.seamstressActions}>
                             <TouchableOpacity style={styles.actionButton} onPress={handleCallSeamstress}>
                                 <Ionicons name="call" size={20} color={Colors.primary} />

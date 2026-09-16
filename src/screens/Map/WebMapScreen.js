@@ -1,5 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, Linking } from 'react-native';
+import {
+    View,
+    Text,
+    StyleSheet,
+    TouchableOpacity,
+    ScrollView,
+    ActivityIndicator,
+    Linking,
+    TextInput,
+} from 'react-native';
 import { Colors } from '../../constants/Colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,6 +16,7 @@ import { supabase } from '../../services/supabaseClient';
 
 const WebMapScreen = ({ navigation }) => {
     const [seamstresses, setSeamstresses] = useState([]);
+    const [searchQuery, setSearchQuery] = useState('');
     const [loading, setLoading] = useState(true);
 
     const loadSeamstresses = async () => {
@@ -21,6 +31,7 @@ const WebMapScreen = ({ navigation }) => {
                     id: m.id || String(idx + 1),
                     name: `${m.nombres || ''} ${m.apellidos || ''}`.trim() || m.email?.split('@')[0] || 'Modista Profesional',
                     phone: m.telefono || '+57 300 123 4567',
+                    email: m.email || '',
                     specialty: m.especialidad || 'Moda Femenina y Arreglos',
                     address: m.direccion?.replace(/GPS:.*?(\)|$)/g, '').replace(/\[|\]/g, '').trim() || 'Taller de Costura, Bogotá',
                     rating: 4.8,
@@ -29,8 +40,8 @@ const WebMapScreen = ({ navigation }) => {
                 setSeamstresses(formatted);
             } else {
                 setSeamstresses([
-                    { id: '1', name: 'Modas Elena', phone: '+57 312 345 6789', specialty: 'Vestidos de fiesta', address: 'Calle 72 # 11-86, Chapinero', rating: 4.9, distance: '0.5 km' },
-                    { id: '2', name: 'Confecciones Ana', phone: '+57 315 876 5432', specialty: 'Trajes y alta costura', address: 'Carrera 15 # 85-30, Country', rating: 4.7, distance: '1.2 km' },
+                    { id: '1', name: 'Bernarda Arnedo', phone: '+57 312 345 6789', specialty: 'Vestidos de fiesta', address: 'Calle 72 # 11-86, Chapinero', rating: 4.9, distance: '0.5 km' },
+                    { id: '2', name: 'Daniela Osorio', phone: '+57 315 876 5432', specialty: 'Trajes y alta costura', address: 'Carrera 15 # 85-30, Country', rating: 4.7, distance: '1.2 km' },
                 ]);
             }
         } catch (e) {
@@ -60,9 +71,30 @@ const WebMapScreen = ({ navigation }) => {
         });
     };
 
+    const handleOpenProfile = (seamstress) => {
+        navigation.navigate('SeamstressDetail', {
+            seamstressId: String(seamstress.id),
+            seamstress,
+        });
+    };
+
+    const filteredSeamstresses = seamstresses.filter((s) => {
+        if (!searchQuery.trim()) return true;
+        const q = searchQuery.toLowerCase();
+        return (
+            s.name.toLowerCase().includes(q) ||
+            s.specialty.toLowerCase().includes(q) ||
+            s.address.toLowerCase().includes(q)
+        );
+    });
+
     const renderSeamstressCard = (seamstress) => (
         <View key={seamstress.id} style={styles.seamstressCard}>
-            <View style={styles.seamstressHeader}>
+            <TouchableOpacity
+                style={styles.seamstressHeader}
+                onPress={() => handleOpenProfile(seamstress)}
+                activeOpacity={0.8}
+            >
                 <View style={styles.avatar}>
                     <Text style={styles.avatarText}>{seamstress.name.charAt(0).toUpperCase()}</Text>
                 </View>
@@ -70,14 +102,12 @@ const WebMapScreen = ({ navigation }) => {
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                         <Text style={styles.seamstressName}>{seamstress.name}</Text>
                         <Ionicons name="checkmark-circle" size={15} color="#10B981" style={{ marginLeft: 4 }} />
+                        <Ionicons name="chevron-forward" size={14} color="#3B2896" style={{ marginLeft: 4 }} />
                     </View>
                     <Text style={styles.seamstressSpecialty}>{seamstress.specialty}</Text>
+                    <Text style={styles.viewProfileText}>Ver Perfil →</Text>
                 </View>
-                <View style={styles.seamstressRating}>
-                    <Ionicons name="star" size={15} color="#F59E0B" />
-                    <Text style={styles.ratingText}>{seamstress.rating}</Text>
-                </View>
-            </View>
+            </TouchableOpacity>
 
             <View style={styles.seamstressLocation}>
                 <Ionicons name="location" size={15} color="#3B2896" />
@@ -90,11 +120,11 @@ const WebMapScreen = ({ navigation }) => {
             <View style={styles.seamstressActions}>
                 <TouchableOpacity
                     style={styles.actionButton}
-                    onPress={() => handleCall(seamstress.phone)}
+                    onPress={() => handleOpenProfile(seamstress)}
                     activeOpacity={0.8}
                 >
-                    <Ionicons name="call" size={15} color="#3B2896" />
-                    <Text style={styles.actionText}>Llamar</Text>
+                    <Ionicons name="person-outline" size={15} color="#3B2896" />
+                    <Text style={styles.actionText}>Ver Perfil</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -111,11 +141,26 @@ const WebMapScreen = ({ navigation }) => {
 
     return (
         <SafeAreaView style={styles.container}>
+            {/* Search Header */}
             <View style={styles.header}>
                 <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
                     <Ionicons name="arrow-back" size={24} color={Colors.text} />
                 </TouchableOpacity>
-                <Text style={styles.title}>Modistas y Talleres Cerca</Text>
+                <View style={styles.searchBarBox}>
+                    <Ionicons name="search" size={18} color="#3B2896" style={{ marginRight: 6 }} />
+                    <TextInput
+                        style={styles.searchInputText}
+                        placeholder="Buscar modista, especialidad..."
+                        placeholderTextColor="#94A3B8"
+                        value={searchQuery}
+                        onChangeText={setSearchQuery}
+                    />
+                    {searchQuery.length > 0 && (
+                        <TouchableOpacity onPress={() => setSearchQuery('')}>
+                            <Ionicons name="close-circle" size={18} color="#94A3B8" />
+                        </TouchableOpacity>
+                    )}
+                </View>
                 <TouchableOpacity onPress={loadSeamstresses} style={styles.filterButton}>
                     <Ionicons name="refresh" size={22} color="#3B2896" />
                 </TouchableOpacity>
@@ -128,7 +173,7 @@ const WebMapScreen = ({ navigation }) => {
                     </View>
                     <Text style={styles.mapTitle}>Mapa de Talleres de Costura</Text>
                     <Text style={styles.mapSubtitle}>
-                        {seamstresses.length} modistas y talleres verificados cerca de tu zona
+                        {filteredSeamstresses.length} modistas y talleres verificados cerca de tu zona
                     </Text>
                 </View>
             </View>
@@ -143,7 +188,7 @@ const WebMapScreen = ({ navigation }) => {
                     <ActivityIndicator size="large" color="#3B2896" style={{ marginTop: 30 }} />
                 ) : (
                     <ScrollView style={styles.seamstressList} showsVerticalScrollIndicator={false}>
-                        {seamstresses.map(renderSeamstressCard)}
+                        {filteredSeamstresses.map(renderSeamstressCard)}
                     </ScrollView>
                 )}
             </View>
@@ -158,24 +203,37 @@ const styles = StyleSheet.create({
     },
     header: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
         alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingVertical: 14,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
         backgroundColor: '#FFFFFF',
         borderBottomWidth: 1,
         borderBottomColor: '#E2E8F0',
+        gap: 10,
     },
     backButton: {
-        padding: 6,
+        padding: 4,
     },
-    title: {
-        fontSize: 17,
-        fontWeight: 'bold',
+    searchBarBox: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#F1F5F9',
+        borderRadius: 20,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+    },
+    searchInputText: {
+        flex: 1,
+        fontSize: 14,
         color: '#1E293B',
+        fontWeight: '500',
+        paddingVertical: 2,
     },
     filterButton: {
-        padding: 6,
+        padding: 4,
     },
     mapPlaceholder: {
         backgroundColor: '#EEF2FF',
@@ -250,9 +308,9 @@ const styles = StyleSheet.create({
         marginBottom: 10,
     },
     avatar: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
+        width: 44,
+        height: 44,
+        borderRadius: 22,
         backgroundColor: '#3B2896',
         justifyContent: 'center',
         alignItems: 'center',
@@ -260,7 +318,7 @@ const styles = StyleSheet.create({
     },
     avatarText: {
         color: '#FFFFFF',
-        fontSize: 16,
+        fontSize: 17,
         fontWeight: 'bold',
     },
     seamstressInfo: {
@@ -275,6 +333,12 @@ const styles = StyleSheet.create({
         fontSize: 12.5,
         color: '#64748B',
         marginTop: 1,
+    },
+    viewProfileText: {
+        fontSize: 11,
+        color: '#3B2896',
+        fontWeight: 'bold',
+        marginTop: 2,
     },
     seamstressRating: {
         flexDirection: 'row',
@@ -344,4 +408,3 @@ const styles = StyleSheet.create({
 });
 
 export default WebMapScreen;
-

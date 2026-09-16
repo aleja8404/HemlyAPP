@@ -157,7 +157,7 @@ const CustomerProfileScreen = ({ navigation }) => {
     };
 
     return (
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
                 {/* Header / Tarjeta Principal del Perfil */}
                 <View style={styles.profileHeaderCard}>
@@ -402,7 +402,7 @@ const styles = StyleSheet.create({
     },
     scrollContent: {
         padding: 20,
-        paddingBottom: 40,
+        paddingBottom: 24,
     },
     profileHeaderCard: {
         flexDirection: 'row',

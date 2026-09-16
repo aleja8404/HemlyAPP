@@ -36,7 +36,7 @@ const SeamstressOwnProfileScreen = ({ navigation }) => {
         { icon: 'notifications-outline', label: 'Notificaciones', action: () => Alert.alert('Notificaciones', 'Configurar notificaciones') },
         { icon: 'lock-closed-outline', label: 'Privacidad y Seguridad', action: () => Alert.alert('Privacidad', 'Configuración de privacidad') },
         { icon: 'help-circle-outline', label: 'Ayuda y Soporte', action: () => Alert.alert('Ayuda', 'Centro de ayuda') },
-        { icon: 'information-circle-outline', label: 'Acerca de Hemly', action: () => Alert.alert('Hemly Moda', 'Versión 1.0.0') },
+        { icon: 'information-circle-outline', label: 'Acerca de Hemly', action: () => Alert.alert('Hemly', 'Versión 1.0.0') },
     ];
 
     return (

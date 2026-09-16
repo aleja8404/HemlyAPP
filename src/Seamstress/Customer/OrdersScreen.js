@@ -148,7 +148,7 @@ const OrdersScreen = ({ navigation }) => {
     );
 
     return (
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             {/* Header */}
             <View style={styles.header}>
                 <Text style={styles.headerTitle}>Mis Pedidos</Text>
@@ -265,7 +265,7 @@ const styles = StyleSheet.create({
     },
     listContent: {
         padding: 20,
-        paddingBottom: 40,
+        paddingBottom: 24,
     },
     centered: {
         flex: 1,

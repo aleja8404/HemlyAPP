@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator } from 'react-native';
 import { Colors } from '../../constants/Colors';
 import { useAuth } from '../../context/AuthContext';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import GoogleAuthModal from '../../components/GoogleAuthModal';
 import { SupabaseAuthService } from '../../services/supabaseClient';
 
 const LoginScreen = ({ navigation, route }) => {
@@ -12,7 +11,7 @@ const LoginScreen = ({ navigation, route }) => {
 
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
-    const [googleModalVisible, setGoogleModalVisible] = useState(false);
+    const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
     const roleFromRoute = route?.params?.role;
 
@@ -25,19 +24,46 @@ const LoginScreen = ({ navigation, route }) => {
         const inferredRole = email.includes('costurera') || email.includes('seamstress') ? 'seamstress' : 'customer';
         const role = roleFromRoute || inferredRole;
 
-        await login({
+        const res = await login({
             email: email.trim().toLowerCase(),
             password: password,
             role: role,
         });
+
+        if (res && res.success === false) {
+            if (res.notRegistered) {
+                Alert.alert(
+                    'Usuario No Registrado',
+                    res.error || 'El correo electrónico ingresado no se encuentra registrado en Hemly. Por favor regístrate primero.',
+                    [
+                        { text: 'Cancelar', style: 'cancel' },
+                        {
+                            text: 'Ir al Registro',
+                            onPress: () => navigation.navigate('Register', { role: roleFromRoute || 'customer' })
+                        }
+                    ]
+                );
+            } else {
+                Alert.alert('Error al Iniciar Sesión', res.error || 'Verifica tus datos e intenta de nuevo.');
+            }
+        }
     };
 
-    const handleGoogleSuccess = async (googleUser) => {
+    const handleGoogleLogin = async () => {
+        const role = roleFromRoute || 'customer';
+        setIsGoogleLoading(true);
         try {
-            const effectiveRole = roleFromRoute || googleUser?.role || 'customer';
-            await loginWithGoogle({ ...googleUser, role: effectiveRole }, effectiveRole, true);
-        } catch (e) {
-            Alert.alert('Error', 'No se pudo iniciar sesión con Google');
+            const res = await loginWithGoogle(role);
+            if (res?.cancelled) {
+                console.log('Inicio de sesión con Google cancelado por el usuario');
+            } else if (res?.error) {
+                Alert.alert('Error con Google OAuth', res.error || 'Ocurrió un error al iniciar sesión con Google.');
+            }
+        } catch (error) {
+            console.error('Google Auth Login error:', error);
+            Alert.alert('Error', 'No se pudo completar el inicio de sesión con Google.');
+        } finally {
+            setIsGoogleLoading(false);
         }
     };
 
@@ -67,6 +93,29 @@ const LoginScreen = ({ navigation, route }) => {
                     </View>
 
                     <View style={styles.form}>
+                        {/* Botón de Google OAuth 2.0 */}
+                        <TouchableOpacity
+                            style={[styles.googleButton, isGoogleLoading && styles.buttonDisabled]}
+                            onPress={handleGoogleLogin}
+                            disabled={isGoogleLoading}
+                            activeOpacity={0.85}
+                        >
+                            {isGoogleLoading ? (
+                                <ActivityIndicator size="small" color="#4285F4" />
+                            ) : (
+                                <>
+                                    <Ionicons name="logo-google" size={20} color="#EA4335" style={{ marginRight: 10 }} />
+                                    <Text style={styles.googleButtonText}>Continuar con Google</Text>
+                                </>
+                            )}
+                        </TouchableOpacity>
+
+                        <View style={styles.dividerContainer}>
+                            <View style={styles.dividerLine} />
+                            <Text style={styles.dividerText}>o ingresa con tu correo</Text>
+                            <View style={styles.dividerLine} />
+                        </View>
+
                         <View style={styles.inputContainer}>
                             <Ionicons name="mail-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
                             <TextInput
@@ -77,6 +126,28 @@ const LoginScreen = ({ navigation, route }) => {
                                 keyboardType="email-address"
                                 autoCapitalize="none"
                             />
+                            <TouchableOpacity
+                                style={styles.atButton}
+                                onPress={() => setEmail((prev) => prev + '@')}
+                                activeOpacity={0.7}
+                            >
+                                <Text style={styles.atButtonText}>@</Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        <View style={styles.quickChipsRow}>
+                            <TouchableOpacity
+                                style={styles.quickChip}
+                                onPress={() => setEmail((prev) => (prev.includes('@') ? prev : prev + '@gmail.com'))}
+                            >
+                                <Text style={styles.quickChipText}>+ @gmail.com</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={styles.quickChip}
+                                onPress={() => setEmail((prev) => (prev.includes('@') ? prev : prev + '@hotmail.com'))}
+                            >
+                                <Text style={styles.quickChipText}>+ @hotmail.com</Text>
+                            </TouchableOpacity>
                         </View>
 
                         <View style={styles.inputContainer}>
@@ -90,21 +161,15 @@ const LoginScreen = ({ navigation, route }) => {
                             />
                         </View>
 
-                        <TouchableOpacity style={styles.loginButton} onPress={handleLogin}>
-                            <Text style={styles.loginButtonText}>Iniciar Sesión</Text>
+                        <TouchableOpacity
+                            style={styles.forgotPasswordBtn}
+                            onPress={() => navigation.navigate('ForgotPassword', { initialEmail: email.trim() })}
+                        >
+                            <Text style={styles.forgotPasswordText}>¿Olvidaste tu contraseña?</Text>
                         </TouchableOpacity>
 
-                        {/* Divisor con "o continúa con" */}
-                        <View style={styles.dividerContainer}>
-                            <View style={styles.dividerLine} />
-                            <Text style={styles.dividerText}>o continúa con</Text>
-                            <View style={styles.dividerLine} />
-                        </View>
-
-                        {/* Botón de Google */}
-                        <TouchableOpacity style={styles.googleButton} onPress={() => setGoogleModalVisible(true)}>
-                            <Ionicons name="logo-google" size={22} color="#EA4335" style={styles.googleIcon} />
-                            <Text style={styles.googleButtonText}>Continuar con Google</Text>
+                        <TouchableOpacity style={styles.loginButton} onPress={handleLogin}>
+                            <Text style={styles.loginButtonText}>Iniciar Sesión</Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity 
@@ -112,20 +177,12 @@ const LoginScreen = ({ navigation, route }) => {
                             onPress={() => navigation.navigate('Register', { role: roleFromRoute || 'customer' })}
                         >
                             <Text style={styles.linkText}>
-                                No tienes cuenta? <Text style={styles.linkBold}>Regístrate</Text>
+                                ¿No tienes cuenta? <Text style={styles.linkBold}>Regístrate</Text>
                             </Text>
                         </TouchableOpacity>
                     </View>
                 </ScrollView>
             </KeyboardAvoidingView>
-
-            {/* Modal de Selección y Autenticación con Google */}
-            <GoogleAuthModal
-                visible={googleModalVisible}
-                role={roleFromRoute || 'seamstress'}
-                onClose={() => setGoogleModalVisible(false)}
-                onAuthenticated={handleGoogleSuccess}
-            />
         </SafeAreaView>
     );
 };
@@ -136,18 +193,21 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.background,
     },
     scrollContent: {
-        padding: 24,
-        paddingTop: 10,
+        paddingHorizontal: 24,
+        paddingTop: 8,
+        paddingBottom: 24,
         flexGrow: 1,
-        justifyContent: 'center',
+        justifyContent: 'flex-start',
     },
     backButton: {
         alignSelf: 'flex-start',
-        padding: 8,
-        marginBottom: 10,
+        paddingVertical: 6,
+        paddingRight: 16,
+        marginBottom: 12,
+        marginTop: 2,
     },
     header: {
-        marginBottom: 32,
+        marginBottom: 20,
         alignItems: 'center',
     },
     title: {
@@ -162,6 +222,46 @@ const styles = StyleSheet.create({
     },
     form: {
         width: '100%',
+    },
+    googleButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1.5,
+        borderColor: '#E2E8F0',
+        borderRadius: 14,
+        paddingVertical: 14,
+        paddingHorizontal: 16,
+        marginBottom: 16,
+        elevation: 1,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 3,
+    },
+    googleButtonText: {
+        color: '#1E293B',
+        fontSize: 15,
+        fontWeight: '700',
+    },
+    buttonDisabled: {
+        opacity: 0.7,
+    },
+    dividerContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginVertical: 14,
+    },
+    dividerLine: {
+        flex: 1,
+        height: 1,
+        backgroundColor: '#E2E8F0',
+    },
+    dividerText: {
+        marginHorizontal: 12,
+        fontSize: 13,
+        color: Colors.textSecondary,
     },
     inputContainer: {
         flexDirection: 'row',
@@ -187,12 +287,58 @@ const styles = StyleSheet.create({
         fontSize: 15,
         color: Colors.text,
     },
+    atButton: {
+        backgroundColor: '#EEF2FF',
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 8,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: '#C7D2FE',
+        marginLeft: 6,
+    },
+    atButtonText: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: '#3B2896',
+    },
+    quickChipsRow: {
+        flexDirection: 'row',
+        gap: 8,
+        marginBottom: 16,
+        marginTop: -6,
+    },
+    quickChip: {
+        backgroundColor: '#F1F5F9',
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+    },
+    quickChipText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#475569',
+    },
+    forgotPasswordBtn: {
+        alignSelf: 'flex-end',
+        marginBottom: 16,
+        marginTop: -4,
+        paddingVertical: 4,
+    },
+    forgotPasswordText: {
+        color: '#3B2896',
+        fontSize: 13,
+        fontWeight: '600',
+    },
     loginButton: {
         backgroundColor: '#3B2896',
         borderRadius: 14,
         paddingVertical: 16,
         alignItems: 'center',
-        marginTop: 10,
+        marginTop: 6,
         marginBottom: 16,
         elevation: 2,
         shadowColor: '#3B2896',
@@ -204,45 +350,6 @@ const styles = StyleSheet.create({
         color: '#FFFFFF',
         fontSize: 16,
         fontWeight: 'bold',
-    },
-    dividerContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginVertical: 12,
-    },
-    dividerLine: {
-        flex: 1,
-        height: 1,
-        backgroundColor: '#E0E0E0',
-    },
-    dividerText: {
-        marginHorizontal: 12,
-        color: Colors.textSecondary,
-        fontSize: 13,
-    },
-    googleButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: '#FFFFFF',
-        borderWidth: 1.5,
-        borderColor: '#E0E0E0',
-        borderRadius: 14,
-        paddingVertical: 14,
-        marginBottom: 20,
-        elevation: 1,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 2,
-    },
-    googleIcon: {
-        marginRight: 10,
-    },
-    googleButtonText: {
-        fontSize: 15,
-        fontWeight: '600',
-        color: '#333333',
     },
     registerLinkContainer: {
         paddingVertical: 8,

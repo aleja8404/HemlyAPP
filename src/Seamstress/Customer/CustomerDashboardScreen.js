@@ -74,7 +74,7 @@ const CustomerDashboardScreen = ({ navigation }) => {
     };
 
     return (
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <ScrollView
                 contentContainerStyle={styles.scrollContent}
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
@@ -141,9 +141,24 @@ const CustomerDashboardScreen = ({ navigation }) => {
                             >
                                 <View style={styles.orderInfo}>
                                     <Text style={styles.orderItem}>{order.item}</Text>
-                                    <Text style={styles.orderSeamstress}>
-                                        {order.seamstressName || 'Taller de Costura'}
-                                    </Text>
+                                    <TouchableOpacity
+                                        onPress={() =>
+                                            navigation.navigate('SeamstressDetail', {
+                                                seamstressId: String(order.seamstressId || '1'),
+                                                seamstress: {
+                                                    id: String(order.seamstressId || '1'),
+                                                    name: order.seamstressName || 'Taller de Costura',
+                                                    phone: order.seamstressPhone,
+                                                    email: order.seamstressEmail,
+                                                },
+                                            })
+                                        }
+                                        activeOpacity={0.7}
+                                    >
+                                        <Text style={[styles.orderSeamstress, { color: Colors.primary, fontWeight: '700' }]}>
+                                            {order.seamstressName || 'Taller de Costura'} →
+                                        </Text>
+                                    </TouchableOpacity>
                                 </View>
                                 <View style={styles.orderStatus}>
                                     <Text style={[styles.statusText, { color: getStatusColor(order.status) }]}>
@@ -201,11 +216,9 @@ const CustomerDashboardScreen = ({ navigation }) => {
                                 key={seamstress.id}
                                 style={styles.seamstressCard}
                                 onPress={() =>
-                                    navigation.navigate('ChatScreen', {
-                                        seamstressId: seamstress.id,
-                                        seamstressName: seamstress.name,
-                                        seamstressPhone: seamstress.phone,
-                                        seamstressEmail: seamstress.email,
+                                    navigation.navigate('SeamstressDetail', {
+                                        seamstressId: String(seamstress.id),
+                                        seamstress,
                                     })
                                 }
                                 activeOpacity={0.85}
@@ -219,6 +232,7 @@ const CustomerDashboardScreen = ({ navigation }) => {
                                 <View style={styles.seamstressInfo}>
                                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                                         <Text style={styles.seamstressName}>{seamstress.name}</Text>
+                                        <Ionicons name="chevron-forward" size={14} color={Colors.primary} style={{ marginLeft: 3 }} />
                                         {seamstress.hasGps && (
                                             <View style={styles.gpsBadge}>
                                                 <Ionicons name="navigate" size={10} color="#10B981" />
@@ -235,10 +249,20 @@ const CustomerDashboardScreen = ({ navigation }) => {
                                     </View>
                                 </View>
 
-                                <View style={styles.seamstressRating}>
-                                    <Ionicons name="star" size={15} color="#F59E0B" />
-                                    <Text style={styles.ratingText}>{seamstress.rating}</Text>
-                                </View>
+                                <TouchableOpacity
+                                    style={styles.seamstressRating}
+                                    onPress={(e) => {
+                                        e.stopPropagation();
+                                        navigation.navigate('ChatScreen', {
+                                            seamstressId: String(seamstress.id),
+                                            seamstressName: seamstress.name,
+                                            seamstressPhone: seamstress.phone,
+                                            seamstressEmail: seamstress.email,
+                                        });
+                                    }}
+                                >
+                                    <Ionicons name="chatbubble" size={14} color={Colors.primary} />
+                                </TouchableOpacity>
                             </TouchableOpacity>
                         ))
                     ) : (
@@ -262,7 +286,7 @@ const styles = StyleSheet.create({
     },
     scrollContent: {
         padding: 20,
-        paddingBottom: 40,
+        paddingBottom: 24,
     },
     header: {
         flexDirection: 'row',

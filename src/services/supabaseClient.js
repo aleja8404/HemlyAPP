@@ -1,399 +1,1849 @@
 import { createClient } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as WebBrowser from 'expo-web-browser';
+import { makeRedirectUri } from 'expo-auth-session';
+import * as Linking from 'expo-linking';
 
-// Variables de entorno cargadas de forma segura desde .env (ignorado en Git)
-export const GOOGLE_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '353128408010-c302dqb88bbaji5519idonm21ldhb4f8.apps.googleusercontent.com';
+WebBrowser.maybeCompleteAuthSession();
+
+/**
+ * ============================================================
+ * SUPABASE CONFIG
+ * ============================================================
+ *
+ */
+
 export const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://fowyqstgsgwxjffxuiad.supabase.co';
 export const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZvd3lxc3Rnc2d3eGpmZnh1aWFkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ4MDQ2MTgsImV4cCI6MjEwMDM4MDYxOH0.gkwMpr8qjXxU8zTqbdrl_mHxHp6BIiOOXkshiPWSvkQ';
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: {
-        storage: AsyncStorage,
-        autoRefreshToken: true,
-        persistSession: true,
-        detectSessionInUrl: false,
-    },
-});
+export const supabase = createClient(
+    SUPABASE_URL,
+    SUPABASE_ANON_KEY,
+    {
+        auth: {
+            storage: AsyncStorage,
+            autoRefreshToken: true,
+            persistSession: true,
+            detectSessionInUrl: false,
+        },
+    }
+);
+
+/**
+ * ============================================================
+ * HELPERS
+ * ============================================================
+ */
+
+const cleanEmail = (email) => {
+    return (email || '').trim().toLowerCase();
+};
+
+const getRoleTable = (role) => {
+    return role === 'seamstress' ? 'modistas' : 'clientes';
+};
+
+const getOtherRoleTable = (role) => {
+    return role === 'seamstress' ? 'clientes' : 'modistas';
+};
+
+const normalizeRole = (role) => {
+    return role === 'seamstress' ? 'seamstress' : 'customer';
+};
+
+/**
+ * Convierte una fila de MODISTAS o CLIENTES en el objeto
+ * que utiliza la aplicación.
+ */
+const buildProfileFromRow = ({
+    row,
+    role,
+    authUser = null,
+    fallbackEmail = '',
+    fallbackFirstName = '',
+    fallbackLastName = '',
+    fallbackPhone = '',
+    fallbackAvatar = null,
+}) => {
+    const normalizedRole = normalizeRole(role);
+
+    const firstName =
+        row?.nombres ||
+        fallbackFirstName ||
+        authUser?.user_metadata?.nombres ||
+        '';
+
+    const lastName =
+        row?.apellidos ||
+        fallbackLastName ||
+        authUser?.user_metadata?.apellidos ||
+        '';
+
+    const email =
+        row?.email ||
+        fallbackEmail ||
+        authUser?.email ||
+        '';
+
+    const phone =
+        row?.telefono ||
+        fallbackPhone ||
+        authUser?.user_metadata?.telefono ||
+        '';
+
+    return {
+        id: row?.id || authUser?.id || `user_${Date.now()}`,
+
+        authUserId: authUser?.id || row?.user_id || null,
+
+        name:
+            `${firstName} ${lastName}`.trim() ||
+            email.split('@')[0] ||
+            'Usuario',
+
+        firstName,
+        lastName,
+        email,
+        phone,
+
+        role: normalizedRole,
+
+        address:
+            row?.direccion ||
+            row?.direccion_completa ||
+            '',
+
+        neighborhood:
+            row?.barrio ||
+            '',
+
+        city:
+            row?.ciudad ||
+            'Bogotá',
+
+        specialties:
+            row?.especialidad
+                ? String(row.especialidad)
+                    .split(',')
+                    .map((item) => item.trim())
+                    .filter(Boolean)
+                : [],
+
+        bio:
+            row?.descripcion ||
+            '',
+
+        photoUrl:
+            fallbackAvatar ||
+            null,
+
+        available:
+            row?.disponible ?? true,
+    };
+};
+
+/**
+ * Guarda el perfil que usa la aplicación.
+ */
+const saveLocalProfile = async (profile) => {
+    if (!profile) return;
+
+    try {
+        await AsyncStorage.setItem(
+            '@auth_user',
+            JSON.stringify(profile)
+        );
+    } catch (error) {
+        console.warn(
+            '[Supabase] No se pudo guardar @auth_user:',
+            error.message
+        );
+    }
+};
+
+/**
+ * Busca un usuario por su auth.users.id.
+ */
+const findProfileByAuthId = async (authUserId) => {
+    if (!authUserId) {
+        return null;
+    }
+
+    try {
+        const { data: seamstress, error: seamstressError } =
+            await supabase
+                .from('modistas')
+                .select('*')
+                .eq('user_id', authUserId)
+                .maybeSingle();
+
+        if (seamstressError) {
+            console.warn(
+                '[Supabase] Error buscando modista por user_id:',
+                seamstressError.message
+            );
+        }
+
+        if (seamstress) {
+            return {
+                row: seamstress,
+                role: 'seamstress',
+            };
+        }
+
+        const { data: customer, error: customerError } =
+            await supabase
+                .from('clientes')
+                .select('*')
+                .eq('user_id', authUserId)
+                .maybeSingle();
+
+        if (customerError) {
+            console.warn(
+                '[Supabase] Error buscando cliente por user_id:',
+                customerError.message
+            );
+        }
+
+        if (customer) {
+            return {
+                row: customer,
+                role: 'customer',
+            };
+        }
+
+        return null;
+    } catch (error) {
+        console.warn(
+            '[Supabase] findProfileByAuthId:',
+            error.message
+        );
+
+        return null;
+    }
+};
+
+/**
+ * Busca un perfil por email.
+ *
+ * Esto es especialmente importante para Google:
+ * si el usuario ya existe, respetamos su rol actual.
+ */
+const findProfileByEmail = async (email) => {
+    const clean = cleanEmail(email);
+
+    if (!clean) {
+        return null;
+    }
+
+    try {
+        const { data: seamstress, error: seamstressError } =
+            await supabase
+                .from('modistas')
+                .select('*')
+                .eq('email', clean)
+                .maybeSingle();
+
+        if (seamstressError) {
+            console.warn(
+                '[Supabase] Error buscando modista por email:',
+                seamstressError.message
+            );
+        }
+
+        if (seamstress) {
+            return {
+                row: seamstress,
+                role: 'seamstress',
+            };
+        }
+
+        const { data: customer, error: customerError } =
+            await supabase
+                .from('clientes')
+                .select('*')
+                .eq('email', clean)
+                .maybeSingle();
+
+        if (customerError) {
+            console.warn(
+                '[Supabase] Error buscando cliente por email:',
+                customerError.message
+            );
+        }
+
+        if (customer) {
+            return {
+                row: customer,
+                role: 'customer',
+            };
+        }
+
+        return null;
+    } catch (error) {
+        console.warn(
+            '[Supabase] findProfileByEmail:',
+            error.message
+        );
+
+        return null;
+    }
+};
+
+/**
+ * Actualiza user_id si encontramos un registro antiguo
+ * que todavía no estaba relacionado con auth.users.
+ */
+const attachAuthUserToProfile = async ({
+    role,
+    rowId,
+    authUserId,
+}) => {
+    if (!rowId || !authUserId) {
+        return;
+    }
+
+    try {
+        const table = getRoleTable(role);
+
+        await supabase
+            .from(table)
+            .update({
+                user_id: authUserId,
+            })
+            .eq('id', rowId);
+    } catch (error) {
+        console.warn(
+            '[Supabase] No se pudo vincular user_id:',
+            error.message
+        );
+    }
+};
+
+/**
+ * ============================================================
+ * SERVICE
+ * ============================================================
+ */
 
 export const SupabaseAuthService = {
+
     /**
-     * Registra un usuario (Modista o Cliente) en Supabase Auth y en la tabla correspondiente
+     * ========================================================
+     * REGISTRO NORMAL
+     * ========================================================
      */
-    registerUser: async ({ email, password, firstName, lastName, phone, role, additionalData = {} }) => {
+    registerUser: async ({
+        email,
+        password,
+        firstName,
+        lastName,
+        phone,
+        role,
+        additionalData = {},
+    }) => {
         try {
-            const cleanEmail = (email || '').trim().toLowerCase();
-            console.log(`[Supabase] Registrando ${role}:`, cleanEmail);
+            const clean = cleanEmail(email);
+            const normalizedRole = normalizeRole(role);
 
-            let authUser = null;
-            let session = null;
-
-            // 1. Intento de registro en Supabase Auth
-            if (password) {
-                const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-                    email: cleanEmail,
-                    password,
-                    options: {
-                        data: {
-                            nombres: firstName,
-                            apellidos: lastName,
-                            telefono: phone,
-                            role: role,
-                        }
-                    }
-                });
-
-                if (!signUpError && signUpData?.user) {
-                    authUser = signUpData.user;
-                    session = signUpData.session;
-                    console.log('[Supabase Auth signUp OK]:', authUser.id);
-                } else if (signUpError) {
-                    console.warn('[Supabase Auth signUp warn]:', signUpError.message);
-                    // Si el usuario ya existe en Auth, intentamos iniciar sesión para obtener el token/sesión activo
-                    const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
-                        email: cleanEmail,
-                        password,
-                    });
-                    if (!signInError && signInData?.user) {
-                        authUser = signInData.user;
-                        session = signInData.session;
-                        console.log('[Supabase Auth signIn fallback OK]:', authUser.id);
-                    }
-                }
+            if (!clean) {
+                return {
+                    success: false,
+                    error: 'Ingresa un correo electrónico válido.',
+                };
             }
 
-            const userId = authUser?.id || `user_${Date.now()}`;
-            const targetTable = role === 'seamstress' ? 'modistas' : 'clientes';
+            console.log(
+                '[Supabase] Registrando:',
+                clean,
+                normalizedRole
+            );
 
-            // 2. Construir objeto exacto para la tabla de la base de datos de Supabase
+            /**
+             * Primero comprobamos las tablas de Hemly.
+             */
+            const existingProfile =
+                await findProfileByEmail(clean);
+
+            if (existingProfile) {
+                return {
+                    success: false,
+                    alreadyRegistered: true,
+                    error:
+                        'Este correo electrónico ya se encuentra registrado en Hemly. Por favor inicia sesión.',
+                };
+            }
+
+            /**
+             * Crear usuario en Supabase Auth.
+             */
+            const {
+                data: signUpData,
+                error: signUpError,
+            } = await supabase.auth.signUp({
+                email: clean,
+                password,
+                options: {
+                    data: {
+                        nombres: firstName || '',
+                        apellidos: lastName || '',
+                        telefono: phone || '',
+                        role: normalizedRole,
+                    },
+                },
+            });
+
+            if (signUpError) {
+                console.warn(
+                    '[Supabase Auth signUp]:',
+                    signUpError.message
+                );
+
+                return {
+                    success: false,
+                    error: signUpError.message,
+                };
+            }
+
+            const authUser = signUpData?.user;
+            const session = signUpData?.session;
+
+            if (!authUser) {
+                return {
+                    success: false,
+                    error:
+                        'Supabase no pudo crear el usuario.',
+                };
+            }
+
+            /**
+             * Construir registro de Hemly.
+             */
             const dbRecord = {
                 nombres: firstName || '',
                 apellidos: lastName || '',
-                email: cleanEmail,
+                email: clean,
                 telefono: phone || '',
+                user_id: authUser.id,
             };
 
-            if (authUser?.id) {
-                dbRecord.user_id = authUser.id;
-            }
-
-            if (role === 'seamstress') {
+            if (normalizedRole === 'seamstress') {
                 const parts = [
-                    additionalData.workshopName ? `[${additionalData.workshopName}]` : null,
+                    additionalData.workshopName
+                        ? `[${additionalData.workshopName}]`
+                        : null,
+
                     additionalData.address,
-                    additionalData.neighborhood ? `Barrio ${additionalData.neighborhood}` : null,
+
+                    additionalData.neighborhood
+                        ? `Barrio ${additionalData.neighborhood}`
+                        : null,
+
                     additionalData.city || 'Bogotá',
-                    (additionalData.latitude && additionalData.longitude)
-                        ? `(GPS: ${additionalData.latitude.toFixed(5)}, ${additionalData.longitude.toFixed(5)})`
+
+                    (
+                        additionalData.latitude != null &&
+                        additionalData.longitude != null
+                    )
+                        ? `(GPS: ${Number(additionalData.latitude).toFixed(5)}, ${Number(additionalData.longitude).toFixed(5)})`
                         : null,
                 ].filter(Boolean);
 
-                dbRecord.direccion = parts.join(' - ') || additionalData.address || '';
-                dbRecord.especialidad = additionalData.specialties ? (Array.isArray(additionalData.specialties) ? additionalData.specialties.join(', ') : additionalData.specialties) : 'Moda Femenina, Trajes, Alteraciones';
-                dbRecord.descripcion = additionalData.bio || (additionalData.workshopName ? `Taller: ${additionalData.workshopName}. Especialista en vestidos de fiesta, alta costura y arreglos a medida.` : 'Especialista en vestidos de fiesta, alta costura y arreglos a medida.');
+                dbRecord.direccion =
+                    parts.join(' - ') ||
+                    additionalData.address ||
+                    '';
+
+                dbRecord.especialidad =
+                    additionalData.specialties
+                        ? Array.isArray(
+                            additionalData.specialties
+                        )
+                            ? additionalData.specialties.join(', ')
+                            : additionalData.specialties
+                        : 'Moda Femenina, Trajes, Alteraciones';
+
+                dbRecord.descripcion =
+                    additionalData.bio ||
+                    (
+                        additionalData.workshopName
+                            ? `Taller: ${additionalData.workshopName}. Especialista en vestidos de fiesta, alta costura y arreglos a medida.`
+                            : 'Especialista en vestidos de fiesta, alta costura y arreglos a medida.'
+                    );
+
                 dbRecord.disponible = true;
+
             } else {
-                const customerAddressParts = [
-                    additionalData.address,
-                    (additionalData.latitude && additionalData.longitude)
-                        ? `(GPS: ${additionalData.latitude.toFixed(5)}, ${additionalData.longitude.toFixed(5)})`
-                        : null,
-                ].filter(Boolean);
+                dbRecord.direccion_completa =
+                    additionalData.address || '';
 
-                dbRecord.direccion_completa = customerAddressParts.join(' ') || additionalData.address || '';
-                dbRecord.barrio = additionalData.neighborhood || '';
-                dbRecord.ciudad = additionalData.city || 'Bogotá';
-                dbRecord.genero = additionalData.gender || '';
-                dbRecord.contacto_emergencia_nombre = additionalData.emergencyContact?.name || '';
-                dbRecord.contacto_emergencia_telefono = additionalData.emergencyContact?.phone || '';
-                dbRecord.contacto_emergencia_parentesco = additionalData.emergencyContact?.relationship || '';
+                dbRecord.barrio =
+                    additionalData.neighborhood || '';
+
+                dbRecord.ciudad =
+                    additionalData.city || 'Bogotá';
+
+                dbRecord.genero =
+                    additionalData.gender || '';
+
+                dbRecord.contacto_emergencia_nombre =
+                    additionalData.emergencyContact?.name || '';
+
+                dbRecord.contacto_emergencia_telefono =
+                    additionalData.emergencyContact?.phone || '';
+
+                dbRecord.contacto_emergencia_parentesco =
+                    additionalData.emergencyContact?.relationship || '';
             }
 
-            // 3. Insertar o actualizar en la tabla de Supabase (sin requerir constraint UNIQUE onConflict)
-            try {
-                let existingId = null;
+            /**
+             * Guardar en tabla correspondiente.
+             */
+            const table = getRoleTable(normalizedRole);
 
-                if (authUser?.id) {
-                    const { data: byUid } = await supabase
-                        .from(targetTable)
-                        .select('id')
-                        .eq('user_id', authUser.id)
-                        .maybeSingle();
-                    if (byUid?.id) existingId = byUid.id;
-                }
+            const {
+                data: tableData,
+                error: tableError,
+            } = await supabase
+                .from(table)
+                .insert([dbRecord])
+                .select()
+                .maybeSingle();
 
-                if (!existingId && cleanEmail) {
-                    const { data: byEmail } = await supabase
-                        .from(targetTable)
-                        .select('id')
-                        .eq('email', cleanEmail)
-                        .maybeSingle();
-                    if (byEmail?.id) existingId = byEmail.id;
-                }
+            if (tableError) {
+                console.warn(
+                    `[Supabase] Error insertando en ${table}:`,
+                    tableError.message
+                );
 
-                let tableData = null;
-                let tableError = null;
-
-                if (existingId) {
-                    const updateRes = await supabase
-                        .from(targetTable)
-                        .update(dbRecord)
-                        .eq('id', existingId)
-                        .select();
-                    tableData = updateRes.data;
-                    tableError = updateRes.error;
-                } else {
-                    const insertRes = await supabase
-                        .from(targetTable)
-                        .insert([dbRecord])
-                        .select();
-                    tableData = insertRes.data;
-                    tableError = insertRes.error;
-                }
-
-                if (tableError) {
-                    console.warn(`[Supabase ${targetTable} save warn]:`, tableError.message);
-                } else {
-                    console.log(`[Supabase ${targetTable} guardado exitoso]:`, tableData);
-                }
-            } catch (err) {
-                console.warn(`[Supabase ${targetTable} catch]:`, err.message);
+                /**
+                 * No eliminamos el usuario Auth.
+                 * Puede existir porque el registro Auth sí fue exitoso.
+                 */
             }
 
-            // 4. Perfil completo del usuario para la sesión de la App
             const completeProfile = {
-                id: userId,
-                name: `${firstName} ${lastName}`.trim() || cleanEmail.split('@')[0],
-                firstName,
-                lastName,
-                email: cleanEmail,
-                phone,
-                role,
+                id:
+                    tableData?.id ||
+                    authUser.id,
+
+                authUserId: authUser.id,
+
+                name:
+                    `${firstName || ''} ${lastName || ''}`.trim() ||
+                    clean.split('@')[0],
+
+                firstName: firstName || '',
+                lastName: lastName || '',
+                email: clean,
+                phone: phone || '',
+                role: normalizedRole,
+
                 ...additionalData,
-                createdAt: new Date().toISOString()
+
+                createdAt:
+                    new Date().toISOString(),
             };
 
-            await AsyncStorage.setItem('@auth_user', JSON.stringify(completeProfile));
-            return { success: true, user: completeProfile, session };
-        } catch (error) {
-            console.error('[Supabase registerUser error]:', error);
-            const fallbackProfile = {
-                id: `user_${Date.now()}`,
-                name: `${firstName} ${lastName}`.trim() || email.split('@')[0],
-                firstName,
-                lastName,
-                email,
-                phone,
-                role,
-                ...additionalData
+            await saveLocalProfile(
+                completeProfile
+            );
+
+            return {
+                success: true,
+                user: completeProfile,
+                session,
             };
-            await AsyncStorage.setItem('@auth_user', JSON.stringify(fallbackProfile));
-            return { success: true, user: fallbackProfile };
+
+        } catch (error) {
+            console.error(
+                '[Supabase registerUser]:',
+                error
+            );
+
+            return {
+                success: false,
+                error:
+                    error?.message ||
+                    'No se pudo completar el registro.',
+            };
         }
     },
 
     /**
-     * Inicia sesión verificando contra Supabase y cargando datos reales
+     * ========================================================
+     * LOGIN NORMAL
+     * ========================================================
      */
-    loginUser: async ({ email, password, role }) => {
+    loginUser: async ({
+        email,
+        password,
+        role,
+    }) => {
         try {
-            const cleanEmail = (email || '').trim().toLowerCase();
-            console.log('[Supabase] Iniciando sesión:', cleanEmail);
+            const clean = cleanEmail(email);
 
-            let authUser = null;
-            const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
-                email: cleanEmail,
+            if (!clean || !password) {
+                return {
+                    success: false,
+                    error:
+                        'Ingresa tu correo y contraseña.',
+                };
+            }
+
+            console.log(
+                '[Supabase] Login:',
+                clean
+            );
+
+            const {
+                data,
+                error,
+            } = await supabase.auth.signInWithPassword({
+                email: clean,
                 password,
             });
 
-            if (!signInError && signInData?.user) {
-                authUser = signInData.user;
+            if (error) {
+                return {
+                    success: false,
+                    error: error.message,
+                };
             }
 
-            const targetTable = (role === 'seamstress') ? 'modistas' : 'clientes';
-            const { data: dbRows, error: dbError } = await supabase
-                .from(targetTable)
-                .select('*')
-                .eq('email', cleanEmail)
-                .limit(1);
+            const authUser = data?.user;
 
-            let profileData = null;
-            if (dbRows && dbRows.length > 0) {
-                const row = dbRows[0];
-                profileData = {
-                    id: row.id || authUser?.id || `user_${Date.now()}`,
-                    name: `${row.nombres || ''} ${row.apellidos || ''}`.trim() || cleanEmail.split('@')[0],
-                    firstName: row.nombres,
-                    lastName: row.apellidos,
-                    email: row.email,
-                    phone: row.telefono,
-                    role: role || (targetTable === 'modistas' ? 'seamstress' : 'customer'),
-                    address: row.direccion || row.direccion_completa,
-                    specialties: row.especialidad ? row.especialidad.split(',').map(s => s.trim()) : undefined,
-                    bio: row.descripcion,
+            if (!authUser) {
+                return {
+                    success: false,
+                    error:
+                        'No se pudo obtener el usuario de Supabase.',
                 };
+            }
+
+            /**
+             * Primero por user_id.
+             */
+            let profile =
+                await findProfileByAuthId(
+                    authUser.id
+                );
+
+            /**
+             * Si no está vinculado, buscamos por email.
+             */
+            if (!profile) {
+                profile =
+                    await findProfileByEmail(clean);
+            }
+
+            /**
+             * Si encontramos el perfil, usamos SU rol real.
+             */
+            if (profile) {
+                await attachAuthUserToProfile({
+                    role: profile.role,
+                    rowId: profile.row.id,
+                    authUserId: authUser.id,
+                });
+
+                const profileData =
+                    buildProfileFromRow({
+                        row: profile.row,
+                        role: profile.role,
+                        authUser,
+                        fallbackEmail: clean,
+                    });
+
+                await saveLocalProfile(
+                    profileData
+                );
+
+                return {
+                    success: true,
+                    user: profileData,
+                    session: data.session,
+                };
+            }
+
+            /**
+             * Si Auth existe pero no tiene perfil, usamos el rol
+             * indicado desde la pantalla de login.
+             */
+            const normalizedRole =
+                normalizeRole(role);
+
+            const metadata =
+                authUser.user_metadata || {};
+
+            const firstName =
+                metadata.nombres ||
+                metadata.given_name ||
+                '';
+
+            const lastName =
+                metadata.apellidos ||
+                metadata.family_name ||
+                '';
+
+            const phone =
+                metadata.telefono || '';
+
+            const table =
+                getRoleTable(normalizedRole);
+
+            const newRecord = {
+                nombres: firstName,
+                apellidos: lastName,
+                email: clean,
+                telefono: phone,
+                user_id: authUser.id,
+            };
+
+            if (
+                normalizedRole ===
+                'seamstress'
+            ) {
+                newRecord.direccion =
+                    '';
+
+                newRecord.especialidad =
+                    'Moda Femenina, Trajes, Alteraciones';
+
+                newRecord.descripcion =
+                    'Especialista en vestidos de fiesta, alta costura y arreglos a medida.';
+
+                newRecord.disponible =
+                    true;
             } else {
-                // Si existe en Auth pero no tenía fila en la tabla, la creamos automáticamente
-                const metaNombres = authUser?.user_metadata?.nombres || cleanEmail.split('@')[0];
-                const metaApellidos = authUser?.user_metadata?.apellidos || '';
-                const metaTelefono = authUser?.user_metadata?.telefono || '';
+                newRecord.direccion_completa =
+                    '';
 
-                const autoRecord = {
-                    nombres: metaNombres,
-                    apellidos: metaApellidos,
-                    email: cleanEmail,
-                    telefono: metaTelefono,
-                };
-                if (authUser?.id) autoRecord.user_id = authUser.id;
+                newRecord.ciudad =
+                    'Bogotá';
+            }
 
-                if (targetTable === 'modistas') {
-                    autoRecord.direccion = '';
-                    autoRecord.especialidad = 'Moda Femenina, Trajes, Alteraciones';
-                    autoRecord.descripcion = 'Especialista en vestidos de fiesta, alta costura y arreglos a medida.';
-                    autoRecord.disponible = true;
-                } else {
-                    autoRecord.direccion_completa = '';
-                    autoRecord.ciudad = 'Bogotá';
-                }
+            const {
+                data: inserted,
+                error: insertError,
+            } = await supabase
+                .from(table)
+                .insert([newRecord])
+                .select()
+                .maybeSingle();
 
-                try {
-                    const { data: autoData } = await supabase
-                        .from(targetTable)
-                        .insert([autoRecord])
-                        .select();
-                    console.log(`[Supabase auto-create row en ${targetTable} OK]:`, autoData);
-                } catch (autoErr) {
-                    console.warn(`[Supabase auto-create ${targetTable} warn]:`, autoErr.message);
-                }
+            if (insertError) {
+                console.warn(
+                    `[Supabase] No se pudo crear perfil en ${table}:`,
+                    insertError.message
+                );
+            }
 
-                profileData = {
-                    id: authUser?.id || `user_${Date.now()}`,
-                    name: `${metaNombres} ${metaApellidos}`.trim() || cleanEmail.split('@')[0],
-                    firstName: metaNombres,
-                    lastName: metaApellidos,
-                    email: cleanEmail,
-                    phone: metaTelefono,
-                    role: role || 'seamstress',
+            const profileData =
+                buildProfileFromRow({
+                    row: inserted || newRecord,
+                    role: normalizedRole,
+                    authUser,
+                    fallbackEmail: clean,
+                    fallbackFirstName: firstName,
+                    fallbackLastName: lastName,
+                    fallbackPhone: phone,
+                });
+
+            await saveLocalProfile(
+                profileData
+            );
+
+            return {
+                success: true,
+                user: profileData,
+                session: data.session,
+            };
+
+        } catch (error) {
+            console.error(
+                '[Supabase loginUser]:',
+                error
+            );
+
+            return {
+                success: false,
+                error:
+                    error?.message ||
+                    'No se pudo iniciar sesión.',
+            };
+        }
+    },
+
+    /**
+     * ========================================================
+     * GOOGLE OAUTH
+     * ========================================================
+     */
+    loginWithGoogle: async ({
+        role = 'customer',
+    } = {}) => {
+        try {
+            console.log(
+                '[Supabase Google] Iniciando OAuth...'
+            );
+
+            const redirectUrl = makeRedirectUri({
+                scheme: 'hemlyapp',
+                path: 'auth/callback',
+            });
+
+            console.log(
+                '[Supabase Google] Redirect:',
+                redirectUrl
+            );
+
+            const {
+                data,
+                error,
+            } = await supabase.auth.signInWithOAuth({
+                provider: 'google',
+
+                options: {
+                    redirectTo: redirectUrl,
+                    skipBrowserRedirect: true,
+
+                    queryParams: {
+                        access_type: 'offline',
+                        prompt: 'select_account',
+                    },
+                },
+            });
+
+            if (error) {
+                console.error(
+                    '[Supabase Google OAuth Error]:',
+                    error
+                );
+
+                return {
+                    success: false,
+                    error: error.message,
                 };
             }
 
-            await AsyncStorage.setItem('@auth_user', JSON.stringify(profileData));
-            return { success: true, user: profileData };
-        } catch (error) {
-            console.warn('[Supabase loginUser fallback]:', error.message);
-            const fallbackProfile = {
-                id: `user_${Date.now()}`,
-                name: email.split('@')[0],
-                email,
-                role: role || 'seamstress',
-            };
-            await AsyncStorage.setItem('@auth_user', JSON.stringify(fallbackProfile));
-            return { success: true, user: fallbackProfile };
-        }
-    },
+            if (!data?.url) {
+                return {
+                    success: false,
+                    error:
+                        'Supabase no devolvió la URL de Google.',
+                };
+            }
 
-    /**
-     * Autentica o registra un usuario mediante Google y lo guarda en Supabase
-     */
-    signInWithGoogle: async (googleData, role = 'seamstress') => {
-        try {
-            console.log('[Supabase] Guardando usuario de Google en BD:', googleData.email);
+            console.log(
+                '[Supabase Google] Abriendo Google...'
+            );
 
-            const firstName = googleData.firstName || googleData.name?.split(' ')[0] || 'Usuario';
-            const lastName = googleData.lastName || googleData.name?.split(' ').slice(1).join(' ') || '';
+            console.log(
+                '[Supabase Google] Esperando callback:',
+                redirectUrl
+            );
 
-            return await SupabaseAuthService.registerUser({
-                email: googleData.email,
-                password: null,
-                firstName,
-                lastName,
-                phone: googleData.phone || '+57 300 123 4567',
-                role,
-                additionalData: {
-                    authProvider: 'google',
-                    photoUrl: googleData.photoUrl || null
+            const result =
+                await WebBrowser.openAuthSessionAsync(
+                    data.url,
+                    redirectUrl
+                );
+
+            console.log(
+                '[Supabase Google] Resultado OAuth:',
+                JSON.stringify(result)
+            );
+
+            if (result.type !== 'success' || !result.url) {
+                console.warn(
+                    '[Supabase Google] OAuth cancelado o sin callback:',
+                    result
+                );
+
+                return {
+                    success: false,
+                    cancelled:
+                        result.type === 'cancel',
+                    error:
+                        result.type === 'dismiss'
+                            ? 'La ventana de Google fue cerrada.'
+                            : undefined,
+                };
+            }
+
+            const callbackUrl = result.url;
+
+            console.log(
+                '[Supabase Google] Callback recibido:',
+                callbackUrl
+            );
+
+            /**
+             * =====================================================
+             * PROCESAR CALLBACK
+             * =====================================================
+             */
+
+            const urlObject = new URL(callbackUrl);
+
+            const code =
+                urlObject.searchParams.get('code');
+
+            const errorParam =
+                urlObject.searchParams.get('error');
+
+            const errorDescription =
+                urlObject.searchParams.get(
+                    'error_description'
+                );
+
+            if (errorParam) {
+                console.error(
+                    '[Supabase Google] Error OAuth:',
+                    errorParam,
+                    errorDescription
+                );
+
+                return {
+                    success: false,
+                    error:
+                        errorDescription ||
+                        errorParam,
+                };
+            }
+
+            let session = null;
+            let authUser = null;
+
+            /**
+             * =====================================================
+             * PKCE
+             * =====================================================
+             */
+
+            if (code) {
+                console.log(
+                    '[Supabase Google] Código OAuth recibido. Intercambiando sesión...'
+                );
+
+                const {
+                    data: sessionData,
+                    error: sessionError,
+                } =
+                    await supabase.auth.exchangeCodeForSession(
+                        code
+                    );
+
+                if (sessionError) {
+                    console.error(
+                        '[Supabase Google] Error exchangeCodeForSession:',
+                        sessionError
+                    );
+
+                    return {
+                        success: false,
+                        error:
+                            sessionError.message,
+                    };
                 }
-            });
-        } catch (error) {
-            console.error('Error en signInWithGoogle:', error);
-            const fallbackProfile = {
-                id: googleData.id || `google_${Date.now()}`,
-                name: googleData.name || 'Usuario Google',
-                email: googleData.email,
-                phone: googleData.phone || '+57 300 123 4567',
-                role: role,
-                authProvider: 'google',
+
+                session =
+                    sessionData?.session;
+
+                authUser =
+                    sessionData?.user;
+            }
+
+            /**
+             * =====================================================
+             * FALLBACK: TOKENS
+             * =====================================================
+             */
+
+            if (!authUser) {
+                const hash =
+                    callbackUrl.includes('#')
+                        ? callbackUrl.split('#')[1]
+                        : '';
+
+                if (hash) {
+                    const hashParams =
+                        new URLSearchParams(hash);
+
+                    const accessToken =
+                        hashParams.get(
+                            'access_token'
+                        );
+
+                    const refreshToken =
+                        hashParams.get(
+                            'refresh_token'
+                        );
+
+                    if (
+                        accessToken &&
+                        refreshToken
+                    ) {
+                        console.log(
+                            '[Supabase Google] Tokens encontrados. Creando sesión...'
+                        );
+
+                        const {
+                            data: tokenData,
+                            error: tokenError,
+                        } =
+                            await supabase.auth.setSession({
+                                access_token:
+                                    accessToken,
+
+                                refresh_token:
+                                    refreshToken,
+                            });
+
+                        if (tokenError) {
+                            console.error(
+                                '[Supabase Google] Error creando sesión:',
+                                tokenError
+                            );
+
+                            return {
+                                success: false,
+                                error:
+                                    tokenError.message,
+                            };
+                        }
+
+                        session =
+                            tokenData?.session;
+
+                        authUser =
+                            tokenData?.user;
+                    }
+                }
+            }
+
+            /**
+             * =====================================================
+             * ÚLTIMO INTENTO: SESIÓN ACTUAL
+             * =====================================================
+             */
+
+            if (!authUser) {
+                console.log(
+                    '[Supabase Google] Consultando sesión actual...'
+                );
+
+                const {
+                    data: sessionResult,
+                } =
+                    await supabase.auth.getSession();
+
+                session =
+                    sessionResult?.session;
+
+                authUser =
+                    session?.user || null;
+            }
+
+            if (!authUser) {
+                console.error(
+                    '[Supabase Google] No se pudo recuperar el usuario.'
+                );
+
+                return {
+                    success: false,
+                    error:
+                        'Google autenticó la cuenta, pero Hemly no pudo recuperar la sesión de Supabase.',
+                };
+            }
+
+            console.log(
+                '[Supabase Google] Usuario autenticado:',
+                authUser.email
+            );
+
+            /**
+             * =====================================================
+             * DATOS DE GOOGLE
+             * =====================================================
+             */
+
+            const metadata =
+                authUser.user_metadata || {};
+
+            const email =
+                cleanEmail(
+                    authUser.email ||
+                    metadata.email
+                );
+
+            if (!email) {
+                return {
+                    success: false,
+                    error:
+                        'No se pudo obtener el correo de Google.',
+                };
+            }
+
+            const fullName =
+                metadata.full_name ||
+                metadata.name ||
+                '';
+
+            const nameParts =
+                fullName
+                    .trim()
+                    .split(/\s+/)
+                    .filter(Boolean);
+
+            const firstName =
+                metadata.given_name ||
+                nameParts[0] ||
+                email.split('@')[0];
+
+            const lastName =
+                metadata.family_name ||
+                nameParts
+                    .slice(1)
+                    .join(' ') ||
+                '';
+
+            const avatar =
+                metadata.avatar_url ||
+                metadata.picture ||
+                null;
+
+            /**
+             * =====================================================
+             * BUSCAR PERFIL EXISTENTE
+             * =====================================================
+             */
+
+            let existingProfile =
+                await findProfileByAuthId(
+                    authUser.id
+                );
+
+            if (!existingProfile) {
+                existingProfile =
+                    await findProfileByEmail(
+                        email
+                    );
+            }
+
+            /**
+             * =====================================================
+             * USUARIO EXISTENTE
+             * =====================================================
+             */
+
+            if (existingProfile) {
+                console.log(
+                    '[Supabase Google] Usuario existente. Rol:',
+                    existingProfile.role
+                );
+
+                await attachAuthUserToProfile({
+                    role:
+                        existingProfile.role,
+
+                    rowId:
+                        existingProfile.row.id,
+
+                    authUserId:
+                        authUser.id,
+                });
+
+                const profileData =
+                    buildProfileFromRow({
+                        row:
+                            existingProfile.row,
+
+                        role:
+                            existingProfile.role,
+
+                        authUser,
+
+                        fallbackEmail:
+                            email,
+
+                        fallbackFirstName:
+                            firstName,
+
+                        fallbackLastName:
+                            lastName,
+
+                        fallbackAvatar:
+                            avatar,
+                    });
+
+                await saveLocalProfile(
+                    profileData
+                );
+
+                return {
+                    success: true,
+                    user: profileData,
+                    session,
+                    isNewUser: false,
+                };
+            }
+
+            /**
+             * =====================================================
+             * USUARIO NUEVO
+             * =====================================================
+             */
+
+            const normalizedRole =
+                normalizeRole(role);
+
+            const table =
+                getRoleTable(
+                    normalizedRole
+                );
+
+            console.log(
+                '[Supabase Google] Usuario nuevo. Rol:',
+                normalizedRole
+            );
+
+            const newRecord = {
+                nombres:
+                    firstName,
+
+                apellidos:
+                    lastName,
+
+                email:
+                    email,
+
+                telefono:
+                    '',
+
+                user_id:
+                    authUser.id,
             };
-            await AsyncStorage.setItem('@auth_user', JSON.stringify(fallbackProfile));
-            return { success: true, user: fallbackProfile };
+
+            if (
+                normalizedRole ===
+                'seamstress'
+            ) {
+                newRecord.direccion =
+                    'Bogotá';
+
+                newRecord.especialidad =
+                    'Moda Femenina, Trajes, Alteraciones';
+
+                newRecord.descripcion =
+                    'Especialista en vestidos de fiesta, alta costura y arreglos a medida.';
+
+                newRecord.disponible =
+                    true;
+            } else {
+                newRecord.direccion_completa =
+                    'Bogotá';
+
+                newRecord.ciudad =
+                    'Bogotá';
+            }
+
+            const {
+                data: insertedProfile,
+                error: insertError,
+            } =
+                await supabase
+                    .from(table)
+                    .insert([
+                        newRecord,
+                    ])
+                    .select()
+                    .maybeSingle();
+
+            if (insertError) {
+                console.warn(
+                    `[Supabase Google] Error creando perfil en ${table}:`,
+                    insertError.message
+                );
+            }
+
+            const profileData =
+                buildProfileFromRow({
+                    row:
+                        insertedProfile ||
+                        newRecord,
+
+                    role:
+                        normalizedRole,
+
+                    authUser,
+
+                    fallbackEmail:
+                        email,
+
+                    fallbackFirstName:
+                        firstName,
+
+                    fallbackLastName:
+                        lastName,
+
+                    fallbackAvatar:
+                        avatar,
+                });
+
+            await saveLocalProfile(
+                profileData
+            );
+
+            return {
+                success: true,
+                user: profileData,
+                session,
+                isNewUser: true,
+            };
+
+        } catch (error) {
+            console.error(
+                '[Supabase loginWithGoogle]:',
+                error
+            );
+
+            return {
+                success: false,
+                error:
+                    error?.message ||
+                    'No se pudo completar el inicio de sesión con Google.',
+            };
         }
     },
 
+
     /**
-     * Sincroniza el perfil local con la base de datos de Supabase
+     * ========================================================
+     * SINCRONIZAR PERFIL
+     * ========================================================
      */
-    syncProfileToSupabase: async (profileData) => {
+    syncProfileToSupabase: async (
+        profileData
+    ) => {
         try {
-            if (!profileData?.email) return;
-            const cleanEmail = profileData.email.trim().toLowerCase();
-            const targetTable = (profileData.role === 'seamstress') ? 'modistas' : 'clientes';
+            if (!profileData?.email) {
+                return;
+            }
+
+            const clean =
+                cleanEmail(
+                    profileData.email
+                );
+
+            const role =
+                normalizeRole(
+                    profileData.role
+                );
+
+            const table =
+                getRoleTable(role);
 
             const record = {
-                nombres: profileData.firstName || profileData.name?.split(' ')[0] || '',
-                apellidos: profileData.lastName || profileData.name?.split(' ').slice(1).join(' ') || '',
-                email: cleanEmail,
-                telefono: profileData.phone || '',
+                nombres:
+                    profileData.firstName ||
+                    profileData.name
+                        ?.split(' ')[0] ||
+                    '',
+
+                apellidos:
+                    profileData.lastName ||
+                    profileData.name
+                        ?.split(' ')
+                        .slice(1)
+                        .join(' ') ||
+                    '',
+
+                email:
+                    clean,
+
+                telefono:
+                    profileData.phone ||
+                    '',
             };
 
-            if (profileData.role === 'seamstress') {
-                const parts = [
-                    profileData.workshopName ? `[${profileData.workshopName}]` : null,
-                    profileData.address,
-                    profileData.neighborhood ? `Barrio ${profileData.neighborhood}` : null,
-                    profileData.city || 'Bogotá',
-                    (profileData.latitude && profileData.longitude)
-                        ? `(GPS: ${profileData.latitude.toFixed(5)}, ${profileData.longitude.toFixed(5)})`
-                        : null,
-                ].filter(Boolean);
-                record.direccion = parts.join(' - ') || profileData.address || '';
-                if (profileData.specialties) {
-                    record.especialidad = Array.isArray(profileData.specialties) ? profileData.specialties.join(', ') : profileData.specialties;
-                }
-                if (profileData.bio) {
-                    record.descripcion = profileData.bio;
-                }
-                record.disponible = true;
-            } else {
-                const customerAddressParts = [
-                    profileData.address,
-                    (profileData.latitude && profileData.longitude)
-                        ? `(GPS: ${profileData.latitude.toFixed(5)}, ${profileData.longitude.toFixed(5)})`
-                        : null,
-                ].filter(Boolean);
-                record.direccion_completa = customerAddressParts.join(' ') || profileData.address || '';
-                if (profileData.neighborhood) record.barrio = profileData.neighborhood;
-                if (profileData.city) record.ciudad = profileData.city;
+            if (
+                profileData.authUserId
+            ) {
+                record.user_id =
+                    profileData.authUserId;
             }
 
-            const { data: existing } = await supabase
-                .from(targetTable)
-                .select('id')
-                .eq('email', cleanEmail)
-                .maybeSingle();
+            if (
+                role ===
+                'seamstress'
+            ) {
+                const parts = [
+                    profileData.workshopName
+                        ? `[${profileData.workshopName}]`
+                        : null,
+
+                    profileData.address,
+
+                    profileData.neighborhood
+                        ? `Barrio ${profileData.neighborhood}`
+                        : null,
+
+                    profileData.city ||
+                    'Bogotá',
+
+                    (
+                        profileData.latitude != null &&
+                        profileData.longitude != null
+                    )
+                        ? `(GPS: ${Number(profileData.latitude).toFixed(5)}, ${Number(profileData.longitude).toFixed(5)})`
+                        : null,
+                ].filter(Boolean);
+
+                record.direccion =
+                    parts.join(' - ') ||
+                    profileData.address ||
+                    '';
+
+                if (
+                    profileData.specialties
+                ) {
+                    record.especialidad =
+                        Array.isArray(
+                            profileData.specialties
+                        )
+                            ? profileData.specialties.join(', ')
+                            : profileData.specialties;
+                }
+
+                if (
+                    profileData.bio
+                ) {
+                    record.descripcion =
+                        profileData.bio;
+                }
+
+                record.disponible =
+                    true;
+
+            } else {
+                record.direccion_completa =
+                    profileData.address ||
+                    '';
+
+                if (
+                    profileData.neighborhood
+                ) {
+                    record.barrio =
+                        profileData.neighborhood;
+                }
+
+                if (
+                    profileData.city
+                ) {
+                    record.ciudad =
+                        profileData.city;
+                }
+            }
+
+            const {
+                data: existing,
+            } =
+                await supabase
+                    .from(table)
+                    .select('id')
+                    .eq('email', clean)
+                    .maybeSingle();
 
             if (existing?.id) {
                 await supabase
-                    .from(targetTable)
+                    .from(table)
                     .update(record)
                     .eq('id', existing.id);
             } else {
                 await supabase
-                    .from(targetTable)
-                    .insert([record]);
+                    .from(table)
+                    .insert([
+                        record,
+                    ]);
             }
 
-            console.log(`[Supabase] Sincronización exitosa en tabla ${targetTable}`);
-        } catch (e) {
-            console.warn('[Supabase syncProfileToSupabase]:', e.message);
+            console.log(
+                `[Supabase] Perfil sincronizado en ${table}`
+            );
+
+        } catch (error) {
+            console.warn(
+                '[Supabase syncProfileToSupabase]:',
+                error.message
+            );
         }
-    }
+    },
+
+    /**
+     * ========================================================
+     * RECUPERACIÓN DE CONTRASEÑA - PASO 1
+     * ========================================================
+     */
+    sendRecoveryCode: async ({
+        input,
+    }) => {
+        try {
+            const cleanInput =
+                (input || '').trim();
+
+            if (!cleanInput) {
+                return {
+                    success: false,
+                    error:
+                        'Por favor ingresa tu correo electrónico registrado.',
+                };
+            }
+
+            let userEmail =
+                cleanInput.includes('@')
+                    ? cleanInput.toLowerCase()
+                    : null;
+
+            /**
+             * Buscar email por teléfono.
+             */
+            if (!userEmail) {
+                try {
+                    const cleanPhone =
+                        cleanInput.replace(
+                            /[^0-9]/g,
+                            ''
+                        );
+
+                    const {
+                        data: modista,
+                    } =
+                        await supabase
+                            .from('modistas')
+                            .select('email')
+                            .eq(
+                                'telefono',
+                                cleanPhone
+                            )
+                            .maybeSingle();
+
+                    const {
+                        data: cliente,
+                    } =
+                        await supabase
+                            .from('clientes')
+                            .select('email')
+                            .eq(
+                                'telefono',
+                                cleanPhone
+                            )
+                            .maybeSingle();
+
+                    userEmail =
+                        modista?.email ||
+                        cliente?.email;
+                } catch (error) {
+                    console.warn(
+                        '[Supabase] Error buscando teléfono:',
+                        error.message
+                    );
+                }
+            }
+
+            if (!userEmail) {
+                return {
+                    success: false,
+                    error:
+                        'Por favor ingresa una dirección de correo electrónico válida asociada a tu cuenta.',
+                };
+            }
+
+            console.log(
+                '[Supabase] Enviando OTP a:',
+                userEmail
+            );
+
+            const otpResult =
+                await supabase.auth.signInWithOtp({
+                    email: userEmail,
+                });
+
+            if (otpResult?.error) {
+                console.warn(
+                    '[Supabase OTP]:',
+                    otpResult.error.message
+                );
+
+                return {
+                    success: false,
+                    error:
+                        otpResult.error.message,
+                };
+            }
+
+            return {
+                success: true,
+                method: 'email',
+                destination:
+                    userEmail,
+                email:
+                    userEmail,
+                message:
+                    `Hemos enviado el código de verificación de 6 dígitos a tu correo electrónico ${userEmail}.`,
+            };
+
+        } catch (error) {
+            console.error(
+                '[Supabase sendRecoveryCode]:',
+                error
+            );
+
+            return {
+                success: false,
+                error:
+                    error?.message ||
+                    'No se pudo enviar el código.',
+            };
+        }
+    },
+
+    /**
+     * ========================================================
+     * RECUPERACIÓN - PASO 2
+     * ========================================================
+     */
+    verifyRecoveryCode: async ({
+        destination,
+        token,
+        method,
+    }) => {
+        try {
+            const cleanToken =
+                (token || '').trim();
+
+            if (
+                !cleanToken ||
+                cleanToken.length < 6
+            ) {
+                return {
+                    success: false,
+                    error:
+                        'Por favor ingresa el código de 6 dígitos completo.',
+                };
+            }
+
+            let verifyResult;
+
+            if (method === 'sms') {
+                verifyResult =
+                    await supabase.auth.verifyOtp({
+                        phone:
+                            destination,
+
+                        token:
+                            cleanToken,
+
+                        type:
+                            'sms',
+                    });
+            } else {
+                verifyResult =
+                    await supabase.auth.verifyOtp({
+                        email:
+                            destination,
+
+                        token:
+                            cleanToken,
+
+                        type:
+                            'recovery',
+                    });
+
+                if (
+                    verifyResult.error
+                ) {
+                    verifyResult =
+                        await supabase.auth.verifyOtp({
+                            email:
+                                destination,
+
+                            token:
+                                cleanToken,
+
+                            type:
+                                'email',
+                        });
+                }
+            }
+
+            if (
+                verifyResult?.error
+            ) {
+                return {
+                    success: false,
+                    error:
+                        'El código de 6 dígitos es incorrecto o ha caducado.',
+                };
+            }
+
+            return {
+                success: true,
+                session:
+                    verifyResult.data
+                        ?.session,
+            };
+
+        } catch (error) {
+            console.error(
+                '[Supabase verifyRecoveryCode]:',
+                error
+            );
+
+            return {
+                success: false,
+                error:
+                    error?.message ||
+                    'No se pudo verificar el código.',
+            };
+        }
+    },
+
+    /**
+     * ========================================================
+     * RECUPERACIÓN - PASO 3
+     * ========================================================
+     */
+    updateAccountPassword: async ({
+        newPassword,
+    }) => {
+        try {
+            if (
+                !newPassword ||
+                newPassword.length < 6
+            ) {
+                return {
+                    success: false,
+                    error:
+                        'La nueva contraseña debe tener al menos 6 caracteres.',
+                };
+            }
+
+            const {
+                data,
+                error,
+            } =
+                await supabase.auth.updateUser({
+                    password:
+                        newPassword,
+                });
+
+            if (error) {
+                return {
+                    success: false,
+                    error:
+                        error.message,
+                };
+            }
+
+            return {
+                success: true,
+                user:
+                    data?.user,
+            };
+
+        } catch (error) {
+            console.error(
+                '[Supabase updateAccountPassword]:',
+                error
+            );
+
+            return {
+                success: false,
+                error:
+                    error?.message ||
+                    'No se pudo actualizar la contraseña.',
+            };
+        }
+    },
+
+    /**
+     * ========================================================
+     * OBTENER SESIÓN ACTUAL
+     * ========================================================
+     */
+    getCurrentSession: async () => {
+        try {
+            const {
+                data,
+                error,
+            } =
+                await supabase.auth.getSession();
+
+            if (error) {
+                return {
+                    success: false,
+                    error:
+                        error.message,
+                };
+            }
+
+            return {
+                success: true,
+                session:
+                    data?.session || null,
+            };
+
+        } catch (error) {
+            return {
+                success: false,
+                error:
+                    error?.message ||
+                    'No se pudo obtener la sesión.',
+            };
+        }
+    },
+
+    /**
+     * ========================================================
+     * CERRAR SESIÓN SUPABASE
+     * ========================================================
+     */
+    logout: async () => {
+        try {
+            const {
+                error,
+            } =
+                await supabase.auth.signOut();
+
+            if (error) {
+                return {
+                    success: false,
+                    error:
+                        error.message,
+                };
+            }
+
+            await AsyncStorage.removeItem(
+                '@auth_user'
+            );
+
+            await AsyncStorage.removeItem(
+                '@hemly_seamstress_profile'
+            );
+
+            return {
+                success: true,
+            };
+
+        } catch (error) {
+            return {
+                success: false,
+                error:
+                    error?.message ||
+                    'No se pudo cerrar sesión.',
+            };
+        }
+    },
 };

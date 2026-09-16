@@ -89,7 +89,7 @@ const SeamstressClientsScreen = ({ navigation }) => {
         }
         const clean = phone.replace(/[^0-9]/g, '');
         const fullNumber = clean.startsWith('57') ? clean : `57${clean}`;
-        const url = `whatsapp://send?phone=${fullNumber}&text=${encodeURIComponent(`Hola ${name || ''}, te escribo desde mi taller de costura en Hemly Moda.`)}`;
+        const url = `whatsapp://send?phone=${fullNumber}&text=${encodeURIComponent(`Hola ${name || ''}, te escribo desde mi taller de costura en Hemly.`)}`;
         Linking.openURL(url).catch(() => {
             Alert.alert('WhatsApp no disponible', 'Por favor asegúrate de tener WhatsApp instalado.');
         });
@@ -152,7 +152,7 @@ const SeamstressClientsScreen = ({ navigation }) => {
     );
 
     return (
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <View style={styles.header}>
                 <Text style={styles.title}>Mis Clientes</Text>
                 <TouchableOpacity

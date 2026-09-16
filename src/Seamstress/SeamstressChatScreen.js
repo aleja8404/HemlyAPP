@@ -134,7 +134,7 @@ const SeamstressChatScreen = ({ navigation, route }) => {
         setOptionsModalVisible(false);
         const phone = (clientPhone || '573001234567').replace(/[^0-9]/g, '');
         const cleanPhone = phone.startsWith('57') ? phone : `57${phone}`;
-        const url = `whatsapp://send?phone=${cleanPhone}&text=${encodeURIComponent(`Hola ${clientName}, te escribo desde la app Hemly Moda respecto a tu solicitud.`)}`;
+        const url = `whatsapp://send?phone=${cleanPhone}&text=${encodeURIComponent(`Hola ${clientName}, te escribo desde la app Hemly respecto a tu solicitud.`)}`;
         Linking.openURL(url).catch(() => {
             Alert.alert('WhatsApp no disponible', 'Por favor asegúrate de tener WhatsApp instalado.');
         });

@@ -135,7 +135,7 @@ const ChatScreen = ({ navigation, route }) => {
         setOptionsModalVisible(false);
         const phone = (seamstressPhone || '573001234567').replace(/[^0-9]/g, '');
         const cleanPhone = phone.startsWith('57') ? phone : `57${phone}`;
-        const url = `whatsapp://send?phone=${cleanPhone}&text=${encodeURIComponent(`Hola ${seamstressName}, te escribo desde la app Hemly Moda.`)}`;
+        const url = `whatsapp://send?phone=${cleanPhone}&text=${encodeURIComponent(`Hola ${seamstressName}, te escribo desde la app Hemly.`)}`;
         Linking.openURL(url).catch(() => {
             Alert.alert('WhatsApp no disponible', 'Por favor asegúrate de tener WhatsApp instalado.');
         });
@@ -182,15 +182,32 @@ const ChatScreen = ({ navigation, route }) => {
                     <Ionicons name="arrow-back" size={24} color={Colors.text} />
                 </TouchableOpacity>
 
-                <View style={styles.headerInfo}>
+                <TouchableOpacity
+                    style={styles.headerInfo}
+                    onPress={() =>
+                        navigation.navigate('SeamstressDetail', {
+                            seamstressId: String(seamstressId || '1'),
+                            seamstress: {
+                                id: String(seamstressId || '1'),
+                                name: seamstressName,
+                                phone: seamstressPhone,
+                                email: seamstressEmail,
+                            },
+                        })
+                    }
+                    activeOpacity={0.8}
+                >
                     <View style={styles.avatar}>
                         <Text style={styles.avatarText}>{(seamstressName || 'M')[0].toUpperCase()}</Text>
                     </View>
                     <View>
-                        <Text style={styles.title}>{seamstressName || 'Modista'}</Text>
-                        <Text style={styles.onlineStatus}>En línea</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                            <Text style={styles.title}>{seamstressName || 'Modista'}</Text>
+                            <Ionicons name="chevron-forward" size={14} color={Colors.primary} style={{ marginLeft: 3 }} />
+                        </View>
+                        <Text style={styles.onlineStatus}>En línea • Ver perfil</Text>
                     </View>
-                </View>
+                </TouchableOpacity>
 
                 {/* Botón de 3 Puntos */}
                 <TouchableOpacity
@@ -219,6 +236,25 @@ const ChatScreen = ({ navigation, route }) => {
                             <Text style={styles.popupTitle}>{seamstressName}</Text>
                             <Text style={styles.popupSubtitle}>Modista Profesional</Text>
                         </View>
+
+                        <TouchableOpacity
+                            style={styles.optionItem}
+                            onPress={() => {
+                                setOptionsModalVisible(false);
+                                navigation.navigate('SeamstressDetail', {
+                                    seamstressId: String(seamstressId || '1'),
+                                    seamstress: {
+                                        id: String(seamstressId || '1'),
+                                        name: seamstressName,
+                                        phone: seamstressPhone,
+                                        email: seamstressEmail,
+                                    },
+                                });
+                            }}
+                        >
+                            <Ionicons name="person-outline" size={20} color={Colors.primary} />
+                            <Text style={styles.optionText}>Ver perfil completo de la modista</Text>
+                        </TouchableOpacity>
 
                         <TouchableOpacity style={styles.optionItem} onPress={handleCall}>
                             <View style={[styles.optionIconBox, { backgroundColor: '#EEF2FF' }]}>

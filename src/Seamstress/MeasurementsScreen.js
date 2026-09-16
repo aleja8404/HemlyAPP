@@ -7,13 +7,44 @@ import { useFocusEffect } from '@react-navigation/native';
 import { MeasurementService } from '../services/MeasurementService';
 import { ClientService } from '../services/ClientService';
 
+const GARMENT_ICONS = {
+    'Vestido': '👗',
+    'Pantalón / Falda': '👖',
+    'Blusa / Camisa': '👔',
+    'Chaqueta / Saco': '🧥',
+    'Arreglo General': '✂️',
+};
+
+const FIELD_LABELS = {
+    busto: 'Busto',
+    cintura: 'Cintura',
+    cadera: 'Cadera',
+    largoTotal: 'Largo Total',
+    talleDelantero: 'Talle Delantero',
+    talleEspalda: 'Talle Espalda',
+    espalda: 'Ancho Espalda',
+    largoManga: 'Largo Manga',
+    largoPantalon: 'Largo Pantalón/Falda',
+    tiro: 'Tiro',
+    muslo: 'Muslo',
+    bota: 'Bota',
+    largoTorso: 'Largo Torso',
+    cuello: 'Cuello',
+    puno: 'Puño',
+    hombro: 'Hombro',
+    largoChaqueta: 'Largo Chaqueta',
+    sisa: 'Sisa',
+    largoAjuste: 'Largo a Ajustar',
+    anchoAjuste: 'Ancho a Ajustar',
+    ruedo: 'Ruedo / Dobladillo',
+};
+
 const MeasurementsScreen = ({ navigation, route }) => {
     const [measurements, setMeasurements] = useState([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [clients, setClients] = useState({});
 
-    // Opcional: filtrar por cliente si se pasa por parámetro
     const clientId = route.params?.clientId;
 
     const loadData = async () => {
@@ -49,36 +80,54 @@ const MeasurementsScreen = ({ navigation, route }) => {
         loadData();
     };
 
-    const renderItem = ({ item }) => (
-        <View style={styles.card}>
-            <View style={styles.cardHeader}>
-                <View>
-                    <Text style={styles.clientName}>{clients[item.clientId] || item.clientName || 'Cliente'}</Text>
-                    <Text style={styles.recordName}>{item.name || 'Toma de medidas'}</Text>
-                </View>
-                <Text style={styles.date}>
-                    {new Date(item.date).toLocaleDateString('es-ES', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                    })}
-                </Text>
-            </View>
+    const renderItem = ({ item }) => {
+        const garmentType = item.garmentType || 'General';
+        const icon = GARMENT_ICONS[garmentType] || '📏';
+        const values = item.values || {};
+        const notes = values.notas;
 
-            <View style={styles.measuresGrid}>
-                {item.values && Object.entries(item.values).map(([key, value]) => (
-                    <View key={key} style={styles.measureItem}>
-                        <Text style={styles.measureLabel}>{key}:</Text>
-                        <Text style={styles.measureValue}>{value} cm</Text>
+        return (
+            <View style={styles.card}>
+                <View style={styles.cardHeader}>
+                    <View style={{ flex: 1 }}>
+                        <Text style={styles.clientName}>{clients[item.clientId] || item.clientName || 'Cliente'}</Text>
+                        <View style={styles.garmentBadge}>
+                            <Text style={styles.garmentBadgeText}>{icon} {garmentType}</Text>
+                        </View>
                     </View>
-                ))}
+                    <Text style={styles.date}>
+                        {new Date(item.date).toLocaleDateString('es-ES', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                        })}
+                    </Text>
+                </View>
+
+                {/* Rejilla de Medidas Filtrada */}
+                <View style={styles.measuresGrid}>
+                    {Object.entries(values)
+                        .filter(([key, value]) => key !== 'notas' && value !== null && value !== undefined && value !== '')
+                        .map(([key, value]) => (
+                            <View key={key} style={styles.measureItem}>
+                                <Text style={styles.measureLabel}>{FIELD_LABELS[key] || key}:</Text>
+                                <Text style={styles.measureValue}>{value} cm</Text>
+                            </View>
+                        ))}
+                </View>
+
+                {notes && (
+                    <View style={styles.notesContainer}>
+                        <Text style={styles.notesLabel}>Notas:</Text>
+                        <Text style={styles.notesText}>{notes}</Text>
+                    </View>
+                )}
             </View>
-        </View>
-    );
+        );
+    };
 
     return (
-        <SafeAreaView style={styles.container}>
-            {/* Cabecera con botón para volver atrás */}
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <View style={styles.header}>
                 <TouchableOpacity
                     style={styles.backButton}
@@ -116,7 +165,7 @@ const MeasurementsScreen = ({ navigation, route }) => {
                             <Ionicons name="resize-outline" size={64} color={Colors.border} />
                             <Text style={styles.emptyTitle}>No hay medidas registradas</Text>
                             <Text style={styles.emptySubtitle}>
-                                Pulsa el botón "+" para registrar las medidas de un cliente.
+                                Pulsa el botón "+" para tomar las medidas por tipo de prenda de un cliente.
                             </Text>
                             <TouchableOpacity
                                 style={styles.emptyButton}
@@ -179,6 +228,7 @@ const styles = StyleSheet.create({
     },
     listContent: {
         padding: 16,
+        paddingBottom: 30,
     },
     card: {
         backgroundColor: Colors.surface,
@@ -186,12 +236,8 @@ const styles = StyleSheet.create({
         borderRadius: 14,
         marginBottom: 14,
         elevation: 2,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.08,
-        shadowRadius: 3,
         borderWidth: 1,
-        borderColor: '#F0F0F0',
+        borderColor: Colors.border,
     },
     cardHeader: {
         flexDirection: 'row',
@@ -207,10 +253,18 @@ const styles = StyleSheet.create({
         fontWeight: 'bold',
         color: Colors.text,
     },
-    recordName: {
+    garmentBadge: {
+        alignSelf: 'flex-start',
+        backgroundColor: '#F0EBF8',
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 10,
+        marginTop: 4,
+    },
+    garmentBadgeText: {
         fontSize: 12,
-        color: Colors.textSecondary,
-        marginTop: 2,
+        fontWeight: '600',
+        color: Colors.primary,
     },
     date: {
         fontSize: 12,
@@ -237,13 +291,30 @@ const styles = StyleSheet.create({
         marginBottom: 8,
     },
     measureLabel: {
-        fontSize: 13,
+        fontSize: 12,
         color: Colors.textSecondary,
-        textTransform: 'capitalize',
     },
     measureValue: {
         fontSize: 13,
         fontWeight: 'bold',
+        color: Colors.text,
+    },
+    notesContainer: {
+        marginTop: 6,
+        padding: 10,
+        backgroundColor: '#FFFDE7',
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#FFF59D',
+    },
+    notesLabel: {
+        fontSize: 11,
+        fontWeight: 'bold',
+        color: '#F57F17',
+        marginBottom: 2,
+    },
+    notesText: {
+        fontSize: 12,
         color: Colors.text,
     },
     emptyContainer: {

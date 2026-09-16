@@ -17,13 +17,12 @@ import { useAuth } from '../../context/AuthContext';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
-import GoogleAuthModal from '../../components/GoogleAuthModal';
 import RegisterSuccessModal from '../../components/RegisterSuccessModal';
 import { SupabaseAuthService } from '../../services/supabaseClient';
 
 const RegisterScreen = ({ navigation, route }) => {
     const { role } = route?.params || { role: 'seamstress' };
-    const { register, loginWithGoogle, completeAuth } = useAuth();
+    const { register, completeAuth, loginWithGoogle } = useAuth();
 
     const [firstName, setFirstName] = useState('');
     const [lastName, setLastName] = useState('');
@@ -44,9 +43,26 @@ const RegisterScreen = ({ navigation, route }) => {
     const [emergencyContactRelation, setEmergencyContactRelation] = useState('');
 
     const [isRegistering, setIsRegistering] = useState(false);
-    const [googleModalVisible, setGoogleModalVisible] = useState(false);
+    const [isGoogleLoading, setIsGoogleLoading] = useState(false);
     const [successModalVisible, setSuccessModalVisible] = useState(false);
     const [registeredUserData, setRegisteredUserData] = useState(null);
+
+    const handleGoogleRegister = async () => {
+        setIsGoogleLoading(true);
+        try {
+            const res = await loginWithGoogle(role);
+            if (res?.cancelled) {
+                console.log('Registro con Google cancelado');
+            } else if (res?.error) {
+                Alert.alert('Error con Google OAuth', res.error || 'Ocurrió un error al registrarse con Google.');
+            }
+        } catch (error) {
+            console.error('Google Auth Register error:', error);
+            Alert.alert('Error', 'No se pudo completar el registro con Google.');
+        } finally {
+            setIsGoogleLoading(false);
+        }
+    };
 
     const handleRequestLocation = async () => {
         setIsFetchingLocation(true);
@@ -147,23 +163,38 @@ const RegisterScreen = ({ navigation, route }) => {
                 birthDate: birthDate.trim(),
                 address: address.trim(),
                 neighborhood: neighborhood.trim(),
-                city: city.trim() || 'Bogotá',
+                city: city.trim() || '',
                 workshopName: workshopName.trim() || (role === 'seamstress' ? `Taller de ${firstName.trim()}` : ''),
                 specialties: specialties.trim() || (role === 'seamstress' ? 'Moda Femenina, Trajes, Alteraciones' : ''),
                 latitude: locationCoords?.latitude || null,
                 longitude: locationCoords?.longitude || null,
                 hasLocation: !!locationCoords,
-                emergencyContact: {
-                    name: emergencyContactName.trim(),
-                    phone: emergencyContactPhone.trim(),
-                    relationship: emergencyContactRelation.trim(),
-                },
                 hasMeasurements: false,
             };
 
             // autoSetUser = false para poder mostrar el modal de éxito primero
-            const createdUser = await register(userProfile, false);
-            setRegisteredUserData(createdUser || userProfile);
+            const res = await register(userProfile, false);
+            if (res && res.success === false) {
+                if (res.alreadyRegistered) {
+                    Alert.alert(
+                        'Correo ya registrado',
+                        res.error || 'Este correo electrónico ya se encuentra registrado en Hemly. Por favor inicia sesión.',
+                        [
+                            { text: 'Cancelar', style: 'cancel' },
+                            {
+                                text: 'Iniciar Sesión',
+                                onPress: () => navigation.navigate('Login', { role })
+                            }
+                        ]
+                    );
+                } else {
+                    Alert.alert('Error en Registro', res.error || 'Ocurrió un inconveniente al crear la cuenta.');
+                }
+                return;
+            }
+
+            const createdUser = res?.user || userProfile;
+            setRegisteredUserData(createdUser);
             setSuccessModalVisible(true);
         } catch (e) {
             console.error('Error en registro:', e);
@@ -173,28 +204,6 @@ const RegisterScreen = ({ navigation, route }) => {
         }
     };
 
-    const handleGoogleSuccess = async (googleUser) => {
-        setIsRegistering(true);
-        try {
-            const extendedData = {
-                ...googleUser,
-                address: address.trim(),
-                neighborhood: neighborhood.trim(),
-                city: city.trim() || 'Bogotá',
-                workshopName: workshopName.trim(),
-                latitude: locationCoords?.latitude || null,
-                longitude: locationCoords?.longitude || null,
-            };
-            const createdUser = await loginWithGoogle(extendedData, role, false);
-            await SupabaseAuthService.syncProfileToSupabase(extendedData);
-            setRegisteredUserData(createdUser || extendedData);
-            setSuccessModalVisible(true);
-        } catch (e) {
-            Alert.alert('Error', 'No se pudo completar la autenticación con Google');
-        } finally {
-            setIsRegistering(false);
-        }
-    };
 
     const handleContinueToDashboard = async () => {
         setSuccessModalVisible(false);
@@ -234,6 +243,29 @@ const RegisterScreen = ({ navigation, route }) => {
                     </View>
 
                     <View style={styles.form}>
+                        {/* Botón de Google OAuth 2.0 */}
+                        <TouchableOpacity
+                            style={[styles.googleButton, isGoogleLoading && styles.buttonDisabled]}
+                            onPress={handleGoogleRegister}
+                            disabled={isGoogleLoading}
+                            activeOpacity={0.85}
+                        >
+                            {isGoogleLoading ? (
+                                <ActivityIndicator size="small" color="#4285F4" />
+                            ) : (
+                                <>
+                                    <Ionicons name="logo-google" size={20} color="#EA4335" style={{ marginRight: 10 }} />
+                                    <Text style={styles.googleButtonText}>Registrarse con Google</Text>
+                                </>
+                            )}
+                        </TouchableOpacity>
+
+                        <View style={styles.dividerContainer}>
+                            <View style={styles.dividerLine} />
+                            <Text style={styles.dividerText}>o completa tus datos</Text>
+                            <View style={styles.dividerLine} />
+                        </View>
+
                         {/* Basic Information */}
                         <Text style={styles.sectionTitle}>Información Personal</Text>
 
@@ -268,6 +300,28 @@ const RegisterScreen = ({ navigation, route }) => {
                                 keyboardType="email-address"
                                 autoCapitalize="none"
                             />
+                            <TouchableOpacity
+                                style={styles.atButton}
+                                onPress={() => setEmail((prev) => prev + '@')}
+                                activeOpacity={0.7}
+                            >
+                                <Text style={styles.atButtonText}>@</Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        <View style={styles.quickChipsRow}>
+                            <TouchableOpacity
+                                style={styles.quickChip}
+                                onPress={() => setEmail((prev) => (prev.includes('@') ? prev : prev + '@gmail.com'))}
+                            >
+                                <Text style={styles.quickChipText}>+ @gmail.com</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={styles.quickChip}
+                                onPress={() => setEmail((prev) => (prev.includes('@') ? prev : prev + '@hotmail.com'))}
+                            >
+                                <Text style={styles.quickChipText}>+ @hotmail.com</Text>
+                            </TouchableOpacity>
                         </View>
 
                         <View style={styles.inputContainer}>
@@ -511,23 +565,6 @@ const RegisterScreen = ({ navigation, route }) => {
                             )}
                         </TouchableOpacity>
 
-                        {/* Divisor "O regístrate con" */}
-                        <View style={styles.dividerContainer}>
-                            <View style={styles.dividerLine} />
-                            <Text style={styles.dividerText}>o regístrate con</Text>
-                            <View style={styles.dividerLine} />
-                        </View>
-
-                        {/* Botón de Google */}
-                        <TouchableOpacity
-                            style={styles.googleButton}
-                            onPress={() => setGoogleModalVisible(true)}
-                            disabled={isRegistering}
-                        >
-                            <Ionicons name="logo-google" size={22} color="#EA4335" style={styles.googleIcon} />
-                            <Text style={styles.googleButtonText}>Registrarse con Google</Text>
-                        </TouchableOpacity>
-
                         {/* Enlace para Iniciar Sesión */}
                         <TouchableOpacity
                             style={styles.loginLinkContainer}
@@ -542,14 +579,6 @@ const RegisterScreen = ({ navigation, route }) => {
                     </View>
                 </ScrollView>
             </KeyboardAvoidingView>
-
-            {/* Modal de Selección y Autenticación con Google */}
-            <GoogleAuthModal
-                visible={googleModalVisible}
-                role={role}
-                onClose={() => setGoogleModalVisible(false)}
-                onAuthenticated={handleGoogleSuccess}
-            />
 
             {/* Modal de Registro Exitoso */}
             <RegisterSuccessModal
@@ -569,18 +598,21 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.background,
     },
     scrollContent: {
-        padding: 24,
-        paddingTop: 10,
+        paddingHorizontal: 24,
+        paddingTop: 8,
+        paddingBottom: 30,
         flexGrow: 1,
-        justifyContent: 'center',
+        justifyContent: 'flex-start',
     },
     backButton: {
         alignSelf: 'flex-start',
-        padding: 8,
-        marginBottom: 10,
+        paddingVertical: 6,
+        paddingRight: 16,
+        marginBottom: 12,
+        marginTop: 2,
     },
     header: {
-        marginBottom: 24,
+        marginBottom: 18,
         alignItems: 'center',
     },
     title: {
@@ -635,6 +667,41 @@ const styles = StyleSheet.create({
         fontSize: 15,
         color: Colors.text,
     },
+    atButton: {
+        backgroundColor: '#EEF2FF',
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 8,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: '#C7D2FE',
+        marginLeft: 6,
+    },
+    atButtonText: {
+        fontSize: 16,
+        fontWeight: 'bold',
+        color: '#3B2896',
+    },
+    quickChipsRow: {
+        flexDirection: 'row',
+        gap: 8,
+        marginBottom: 14,
+        marginTop: -4,
+    },
+    quickChip: {
+        backgroundColor: '#F1F5F9',
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: '#E2E8F0',
+    },
+    quickChipText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#475569',
+    },
     button: {
         backgroundColor: '#3B2896',
         borderRadius: 14,
@@ -661,45 +728,7 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: 'bold',
     },
-    dividerContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginVertical: 12,
-    },
-    dividerLine: {
-        flex: 1,
-        height: 1,
-        backgroundColor: '#E0E0E0',
-    },
-    dividerText: {
-        marginHorizontal: 12,
-        color: Colors.textSecondary,
-        fontSize: 13,
-    },
-    googleButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: '#FFFFFF',
-        borderWidth: 1.5,
-        borderColor: '#E0E0E0',
-        borderRadius: 14,
-        paddingVertical: 14,
-        marginBottom: 20,
-        elevation: 1,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 2,
-    },
-    googleIcon: {
-        marginRight: 10,
-    },
-    googleButtonText: {
-        fontSize: 15,
-        fontWeight: '600',
-        color: '#333333',
-    },
+
     loginLinkContainer: {
         paddingVertical: 8,
     },
@@ -763,6 +792,43 @@ const styles = StyleSheet.create({
         fontSize: 12,
         color: '#15803D',
         marginTop: 1,
+    },
+    googleButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1.5,
+        borderColor: '#E2E8F0',
+        borderRadius: 14,
+        paddingVertical: 14,
+        paddingHorizontal: 16,
+        marginBottom: 16,
+        elevation: 1,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.05,
+        shadowRadius: 3,
+    },
+    googleButtonText: {
+        color: '#1E293B',
+        fontSize: 15,
+        fontWeight: '700',
+    },
+    dividerContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginVertical: 14,
+    },
+    dividerLine: {
+        flex: 1,
+        height: 1,
+        backgroundColor: '#E2E8F0',
+    },
+    dividerText: {
+        marginHorizontal: 12,
+        fontSize: 13,
+        color: Colors.textSecondary,
     },
 });
 
