@@ -16,16 +16,11 @@ const LoginScreen = ({ navigation, route }) => {
 
     const roleFromRoute = route?.params?.role;
 
-    // El correo pertenece al otro rol: se explica y se ofrece cambiar de rol.
+    // El correo pertenece al otro rol: solo se informa. El rol elegido no se
+    // cambia por la persona (en web el aviso es un "Aceptar" y lo cambiaba sin querer).
     const showWrongRole = (res) => {
-        const label = res.wrongRole === 'seamstress' ? 'modista' : 'cliente';
-        Alert.alert('Este correo es de otro rol', res.error, [
-            { text: 'Cancelar', style: 'cancel' },
-            {
-                text: `Entrar como ${label}`,
-                onPress: () => navigation.setParams({ role: res.wrongRole }),
-            },
-        ]);
+        setPassword('');
+        Alert.alert('No puedes entrar con este rol', res.error);
     };
 
     const handleLogin = async () => {

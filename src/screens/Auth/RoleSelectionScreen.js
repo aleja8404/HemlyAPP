@@ -41,7 +41,7 @@ const RoleCard = ({ role, selected, onPress }) => (
     <PressableScale
         haptic="selection"
         onPress={onPress}
-        accessibilityRole="radio"
+        accessibilityRole="button"
         accessibilityState={{ selected }}
         accessibilityLabel={`${role.title}. ${role.desc}`}
         style={[styles.card, selected ? styles.cardSelected : styles.cardIdle]}
@@ -102,13 +102,16 @@ const RoleSelectionScreen = ({ navigation }) => {
                         <Text style={styles.subtitle}>¿Cómo quieres usar Hemly?</Text>
                     </View>
 
-                    <View style={styles.cards} accessibilityRole="radiogroup">
+                    <View style={styles.cards}>
                         {ROLES.map((r) => (
                             <RoleCard
                                 key={r.id}
                                 role={r}
                                 selected={role === r.id}
-                                onPress={() => setRole(r.id)}
+                                onPress={() => {
+                                    setRole(r.id);
+                                    navigation.navigate('Login', { role: r.id });
+                                }}
                             />
                         ))}
                     </View>
