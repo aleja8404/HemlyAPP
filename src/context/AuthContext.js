@@ -289,7 +289,11 @@ export const AuthProvider = ({ children }) => {
         });
 
         if (!result?.success || !result.user) {
-            return { success: false, error: result?.error || AuthMessages.login };
+            return {
+                success: false,
+                wrongRole: result?.wrongRole,
+                error: result?.error || AuthMessages.login,
+            };
         }
 
         await AsyncStorage.removeItem(RECOVERY_PENDING_KEY);
@@ -298,15 +302,19 @@ export const AuthProvider = ({ children }) => {
     };
 
     const loginWithGoogle = async (role = 'customer') => {
-        // SupabaseAuthService decide el rol real: si la cuenta ya existe,
-        // se respeta el suyo y no el elegido en pantalla.
+        // Si la cuenta ya existe con el otro rol, SupabaseAuthService no la
+        // deja entrar y devuelve wrongRole (un correo = un solo rol).
         const result = await SupabaseAuthService.loginWithGoogle({ role });
 
         if (result?.cancelled) {
             return { success: false, cancelled: true };
         }
         if (!result?.success || !result.user) {
-            return { success: false, error: result?.error || AuthMessages.google };
+            return {
+                success: false,
+                wrongRole: result?.wrongRole,
+                error: result?.error || AuthMessages.google,
+            };
         }
 
         await AsyncStorage.removeItem(RECOVERY_PENDING_KEY);

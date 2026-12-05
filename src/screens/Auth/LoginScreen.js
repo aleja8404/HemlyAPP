@@ -16,23 +16,34 @@ const LoginScreen = ({ navigation, route }) => {
 
     const roleFromRoute = route?.params?.role;
 
+    // El correo pertenece al otro rol: se explica y se ofrece cambiar de rol.
+    const showWrongRole = (res) => {
+        const label = res.wrongRole === 'seamstress' ? 'modista' : 'cliente';
+        Alert.alert('Este correo es de otro rol', res.error, [
+            { text: 'Cancelar', style: 'cancel' },
+            {
+                text: `Entrar como ${label}`,
+                onPress: () => navigation.setParams({ role: res.wrongRole }),
+            },
+        ]);
+    };
+
     const handleLogin = async () => {
         if (!email || !password) {
             Alert.alert('Error', 'Por favor ingresa email y contraseña');
             return;
         }
 
-        const inferredRole = email.includes('costurera') || email.includes('seamstress') ? 'seamstress' : 'customer';
-        const role = roleFromRoute || inferredRole;
-
         const res = await login({
             email: email.trim().toLowerCase(),
             password: password,
-            role: role,
+            role: roleFromRoute || 'customer',
         });
 
         if (res && res.success === false) {
-            if (res.notRegistered) {
+            if (res.wrongRole) {
+                showWrongRole(res);
+            } else if (res.notRegistered) {
                 Alert.alert(
                     'Usuario No Registrado',
                     res.error || 'El correo electrónico ingresado no se encuentra registrado en Hemly. Por favor regístrate primero.',
@@ -57,6 +68,8 @@ const LoginScreen = ({ navigation, route }) => {
             const res = await loginWithGoogle(role);
             if (res?.cancelled) {
                 console.log('Inicio de sesión con Google cancelado por el usuario');
+            } else if (res?.wrongRole) {
+                showWrongRole(res);
             } else if (res?.error) {
                 Alert.alert('Error con Google OAuth', res.error || 'Ocurrió un error al iniciar sesión con Google.');
             }

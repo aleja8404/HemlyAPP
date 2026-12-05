@@ -113,6 +113,27 @@ const normalizeRole = (role) => {
     return role === 'seamstress' ? 'seamstress' : 'customer';
 };
 
+const ROLE_LABEL = { seamstress: 'modista', customer: 'cliente' };
+
+/**
+ * Un correo es de un solo rol. Si la persona eligió en pantalla un rol distinto
+ * al de su cuenta, no entra: se cierra la sesión recién abierta y se le indica
+ * con qué rol está registrado ese correo.
+ */
+const rejectWrongRole = async (requestedRole, actualRole) => {
+    if (!requestedRole || normalizeRole(requestedRole) === actualRole) {
+        return null;
+    }
+    await signOutOnServer('local');
+    const actual = ROLE_LABEL[actualRole];
+    const requested = ROLE_LABEL[normalizeRole(requestedRole)];
+    return {
+        success: false,
+        wrongRole: actualRole,
+        error: `Este correo ya está registrado como ${actual}. Entra eligiendo "Soy ${actual}", o usa otro correo para tu cuenta de ${requested}.`,
+    };
+};
+
 /**
  * Convierte una fila de MODISTAS o CLIENTES en el objeto
  * que utiliza la aplicación.
@@ -728,6 +749,9 @@ export const SupabaseAuthService = {
              * Si encontramos el perfil, usamos SU rol real.
              */
             if (profile) {
+                const roleError = await rejectWrongRole(role, profile.role);
+                if (roleError) return roleError;
+
                 await attachAuthUserToProfile({
                     role: profile.role,
                     rowId: profile.row.id,
@@ -1194,6 +1218,9 @@ export const SupabaseAuthService = {
                     '[Supabase Google] Usuario existente. Rol:',
                     existingProfile.role
                 );
+
+                const roleError = await rejectWrongRole(role, existingProfile.role);
+                if (roleError) return roleError;
 
                 await attachAuthUserToProfile({
                     role:
