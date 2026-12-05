@@ -1,20 +1,52 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator } from 'react-native';
+import React, { useRef, useState } from 'react';
+import {
+    View,
+    Text,
+    StyleSheet,
+    TextInput,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    ActivityIndicator,
+    Image,
+    Pressable,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Alert } from '../../utils/Alert';
 import { Colors } from '../../constants/Colors';
+import { Fonts, Radius, Shadow, Space } from '../../constants/Theme';
 import { useAuth } from '../../context/AuthContext';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '../../components/Icon';
-import { SupabaseAuthService } from '../../services/supabaseClient';
+import Icon, { Ionicons } from '../../components/Icon';
+import PressableScale from '../../components/PressableScale';
+
+// "Iniciar sesión" con el diseño de Stitch ("Iniciar sesión - Hemly (Móvil)").
+
+const MUTED = '#5B5F6E';
+const FIELD_BG = Colors.surfaceMuted;
+
+const Field = ({ label, icon, children, focused }) => (
+    <View style={styles.fieldWrap}>
+        <Text style={styles.label}>{label}</Text>
+        <View style={[styles.field, focused && styles.fieldFocused]}>
+            <Icon name={icon} size={20} color={focused ? Colors.primary : '#8A8E9C'} />
+            {children}
+        </View>
+    </View>
+);
 
 const LoginScreen = ({ navigation, route }) => {
     const { login, loginWithGoogle } = useAuth();
 
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [showPassword, setShowPassword] = useState(false);
+    const [focus, setFocus] = useState(null);
+    const [loading, setLoading] = useState(false);
     const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+    const passwordRef = useRef(null);
 
-    const roleFromRoute = route?.params?.role;
+    const role = route?.params?.role || 'customer';
+    const isSeamstress = role === 'seamstress';
 
     // El correo pertenece al otro rol: solo se informa. El rol elegido no se
     // cambia por la persona (en web el aviso es un "Aceptar" y lo cambiaba sin querer).
@@ -24,49 +56,45 @@ const LoginScreen = ({ navigation, route }) => {
     };
 
     const handleLogin = async () => {
-        if (!email || !password) {
-            Alert.alert('Error', 'Por favor ingresa email y contraseña');
+        if (!email.trim() || !password) {
+            Alert.alert('Faltan datos', 'Escribe tu correo y tu contraseña.');
             return;
         }
 
-        const res = await login({
-            email: email.trim().toLowerCase(),
-            password: password,
-            role: roleFromRoute || 'customer',
-        });
+        setLoading(true);
+        let res;
+        try {
+            res = await login({ email: email.trim().toLowerCase(), password, role });
+        } finally {
+            setLoading(false);
+        }
 
         if (res && res.success === false) {
             if (res.wrongRole) {
                 showWrongRole(res);
             } else if (res.notRegistered) {
                 Alert.alert(
-                    'Usuario No Registrado',
-                    res.error || 'El correo electrónico ingresado no se encuentra registrado en Hemly. Por favor regístrate primero.',
+                    'Correo no registrado',
+                    res.error || 'Este correo no está registrado en Hemly. Crea tu cuenta primero.',
                     [
                         { text: 'Cancelar', style: 'cancel' },
-                        {
-                            text: 'Ir al Registro',
-                            onPress: () => navigation.navigate('Register', { role: roleFromRoute || 'customer' })
-                        }
+                        { text: 'Crear cuenta', onPress: () => navigation.navigate('Register', { role }) },
                     ]
                 );
             } else {
-                Alert.alert('Error al Iniciar Sesión', res.error || 'Verifica tus datos e intenta de nuevo.');
+                Alert.alert('No pudimos iniciar sesión', res.error || 'Revisa tus datos e intenta de nuevo.');
             }
         }
     };
 
     const handleGoogleLogin = async () => {
-        const role = roleFromRoute || 'customer';
         setIsGoogleLoading(true);
         try {
             const res = await loginWithGoogle(role);
-            if (res?.cancelled) {
-                console.log('Inicio de sesión con Google cancelado por el usuario');
-            } else if (res?.wrongRole) {
+            if (res?.wrongRole) {
                 showWrongRole(res);
-            } else if (res?.error) {
-                Alert.alert('Error con Google OAuth', res.error || 'Ocurrió un error al iniciar sesión con Google.');
+            } else if (res?.error && !res?.cancelled) {
+                Alert.alert('No se pudo entrar con Google', res.error);
             }
         } catch (error) {
             console.error('Google Auth Login error:', error);
@@ -76,121 +104,167 @@ const LoginScreen = ({ navigation, route }) => {
         }
     };
 
-    return (
-        <SafeAreaView style={styles.container}>
-            <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-                style={{ flex: 1 }}
-            >
-                <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver"
-                        onPress={() => {
-                            if (navigation.canGoBack()) {
-                                navigation.goBack();
-                            } else {
-                                navigation.navigate('RoleSelection');
-                            }
-                        }}
-                        style={styles.backButton}
-                    >
-                        <Ionicons name="arrow-back" size={24} color={Colors.text} />
-                    </TouchableOpacity>
+    const goBack = () => {
+        if (navigation.canGoBack()) navigation.goBack();
+        else navigation.navigate('RoleSelection');
+    };
 
-                    <View style={styles.header}>
-                        <Text style={styles.title}>Bienvenido de nuevo</Text>
-                        <Text style={styles.subtitle}>Ingresa como {(roleFromRoute || 'customer') === 'seamstress' ? 'Modista' : 'Cliente'}</Text>
+    // Atajo para completar el dominio del correo.
+    const addDomain = (domain) => setEmail((prev) => (prev.includes('@') ? prev : `${prev.trim()}${domain}`));
+    const showDomains = email.length > 0 && !email.includes('@');
+
+    return (
+        <SafeAreaView style={styles.safe}>
+            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
+                <ScrollView
+                    contentContainerStyle={styles.scroll}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                >
+                    <View>
+                        <PressableScale onPress={goBack} accessibilityLabel="Volver" style={styles.roundBtn}>
+                            <Icon name="arrow-back" size={20} color={Colors.primary} />
+                        </PressableScale>
+
+                        <Image
+                            source={require('../../../assets/illustrations/carrete-hilo.png')}
+                            style={styles.illustration}
+                            resizeMode="contain"
+                            accessible={false}
+                        />
+
+                        <Text style={styles.title} accessibilityRole="header">Bienvenido de nuevo</Text>
+                        <Text style={styles.subtitle}>
+                            {isSeamstress ? 'Ingresa para continuar con tu taller' : 'Ingresa para ver tus pedidos y medidas'}
+                        </Text>
+                        <View style={styles.roleChip}>
+                            <Icon name={isSeamstress ? 'cut' : 'person'} size={13} color={Colors.primary} />
+                            <Text style={styles.roleChipText}>{isSeamstress ? 'Modista' : 'Cliente'}</Text>
+                        </View>
+
+                        <View style={styles.form}>
+                            <Field label="Correo electrónico" icon="mail" focused={focus === 'email'}>
+                                <TextInput
+                                    accessibilityLabel="Correo electrónico"
+                                    style={styles.input}
+                                    placeholder="tucorreo@ejemplo.com"
+                                    placeholderTextColor="#9A9DAA"
+                                    value={email}
+                                    onChangeText={setEmail}
+                                    onFocus={() => setFocus('email')}
+                                    onBlur={() => setFocus(null)}
+                                    keyboardType="email-address"
+                                    autoCapitalize="none"
+                                    autoCorrect={false}
+                                    autoComplete="email"
+                                    textContentType="emailAddress"
+                                    returnKeyType="next"
+                                    onSubmitEditing={() => passwordRef.current?.focus()}
+                                />
+                            </Field>
+
+                            {showDomains ? (
+                                <View style={styles.domains}>
+                                    {['@gmail.com', '@hotmail.com'].map((d) => (
+                                        <Pressable
+                                            key={d}
+                                            onPress={() => addDomain(d)}
+                                            style={styles.domainChip}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={`Completar con ${d}`}
+                                        >
+                                            <Text style={styles.domainText}>{d}</Text>
+                                        </Pressable>
+                                    ))}
+                                </View>
+                            ) : null}
+
+                            <Field label="Contraseña" icon="lock-closed" focused={focus === 'password'}>
+                                <TextInput
+                                    ref={passwordRef}
+                                    accessibilityLabel="Contraseña"
+                                    style={styles.input}
+                                    placeholder="Tu contraseña"
+                                    placeholderTextColor="#9A9DAA"
+                                    value={password}
+                                    onChangeText={setPassword}
+                                    onFocus={() => setFocus('password')}
+                                    onBlur={() => setFocus(null)}
+                                    secureTextEntry={!showPassword}
+                                    autoCapitalize="none"
+                                    autoComplete="password"
+                                    textContentType="password"
+                                    returnKeyType="go"
+                                    onSubmitEditing={handleLogin}
+                                />
+                                <Pressable
+                                    onPress={() => setShowPassword((v) => !v)}
+                                    hitSlop={10}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                                >
+                                    <Icon name={showPassword ? 'eye-off' : 'eye'} size={20} color="#8A8E9C" />
+                                </Pressable>
+                            </Field>
+
+                            <Pressable
+                                onPress={() => navigation.navigate('ForgotPassword', { initialEmail: email.trim() })}
+                                style={styles.forgot}
+                                hitSlop={8}
+                                accessibilityRole="link"
+                            >
+                                <Text style={styles.forgotText}>¿Olvidaste tu contraseña?</Text>
+                            </Pressable>
+
+                            <PressableScale
+                                haptic="light"
+                                onPress={handleLogin}
+                                disabled={loading}
+                                accessibilityLabel="Iniciar sesión"
+                                containerStyle={styles.ctaContainer}
+                                style={[styles.cta, loading && styles.ctaDisabled]}
+                            >
+                                {loading ? (
+                                    <ActivityIndicator color="#FFFFFF" />
+                                ) : (
+                                    <Text style={styles.ctaText}>Iniciar sesión</Text>
+                                )}
+                            </PressableScale>
+
+                            <View style={styles.divider}>
+                                <View style={styles.dividerLine} />
+                                <Text style={styles.dividerText}>o</Text>
+                                <View style={styles.dividerLine} />
+                            </View>
+
+                            <PressableScale
+                                onPress={handleGoogleLogin}
+                                disabled={isGoogleLoading}
+                                accessibilityLabel="Continuar con Google"
+                                containerStyle={styles.ctaContainer}
+                                style={[styles.google, isGoogleLoading && styles.ctaDisabled]}
+                            >
+                                {isGoogleLoading ? (
+                                    <ActivityIndicator color={Colors.primary} />
+                                ) : (
+                                    <>
+                                        <Ionicons name="logo-google" size={18} color="#EA4335" />
+                                        <Text style={styles.googleText}>Continuar con Google</Text>
+                                    </>
+                                )}
+                            </PressableScale>
+                        </View>
                     </View>
 
-                    <View style={styles.form}>
-                        {/* Botón de Google OAuth 2.0 */}
-                        <TouchableOpacity
-                            style={[styles.googleButton, isGoogleLoading && styles.buttonDisabled]}
-                            onPress={handleGoogleLogin}
-                            disabled={isGoogleLoading}
-                            activeOpacity={0.85}
+                    <View style={styles.footer}>
+                        <Text style={styles.footerText}>¿No tienes cuenta? </Text>
+                        <Pressable
+                            onPress={() => navigation.navigate('Register', { role })}
+                            hitSlop={8}
+                            accessibilityRole="link"
                         >
-                            {isGoogleLoading ? (
-                                <ActivityIndicator size="small" color="#4285F4" />
-                            ) : (
-                                <>
-                                    <Ionicons name="logo-google" size={20} color="#EA4335" style={{ marginRight: 10 }} />
-                                    <Text style={styles.googleButtonText}>Continuar con Google</Text>
-                                </>
-                            )}
-                        </TouchableOpacity>
-
-                        <View style={styles.dividerContainer}>
-                            <View style={styles.dividerLine} />
-                            <Text style={styles.dividerText}>o ingresa con tu correo</Text>
-                            <View style={styles.dividerLine} />
-                        </View>
-
-                        <View style={styles.inputContainer}>
-                            <Ionicons name="mail-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                            <TextInput accessibilityLabel="Correo electrónico"
-                                style={styles.input}
-                                placeholder="Correo electrónico"
-                                value={email}
-                                onChangeText={setEmail}
-                                keyboardType="email-address"
-                                autoCapitalize="none"
-                            />
-                            <TouchableOpacity
-                                style={styles.atButton}
-                                accessibilityRole="button"
-                                accessibilityLabel="Escribir arroba"
-                                onPress={() => setEmail((prev) => prev + '@')}
-                                activeOpacity={0.7}
-                            >
-                                <Text style={styles.atButtonText}>@</Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        <View style={styles.quickChipsRow}>
-                            <TouchableOpacity
-                                style={styles.quickChip}
-                                onPress={() => setEmail((prev) => (prev.includes('@') ? prev : prev + '@gmail.com'))}
-                            >
-                                <Text style={styles.quickChipText}>+ @gmail.com</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                style={styles.quickChip}
-                                onPress={() => setEmail((prev) => (prev.includes('@') ? prev : prev + '@hotmail.com'))}
-                            >
-                                <Text style={styles.quickChipText}>+ @hotmail.com</Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        <View style={styles.inputContainer}>
-                            <Ionicons name="lock-closed-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                            <TextInput accessibilityLabel="Contraseña"
-                                style={styles.input}
-                                placeholder="Contraseña"
-                                value={password}
-                                onChangeText={setPassword}
-                                secureTextEntry
-                            />
-                        </View>
-
-                        <TouchableOpacity
-                            style={styles.forgotPasswordBtn}
-                            onPress={() => navigation.navigate('ForgotPassword', { initialEmail: email.trim() })}
-                        >
-                            <Text style={styles.forgotPasswordText}>¿Olvidaste tu contraseña?</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity style={styles.loginButton} onPress={handleLogin}>
-                            <Text style={styles.loginButtonText}>Iniciar Sesión</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity 
-                            style={styles.registerLinkContainer} 
-                            onPress={() => navigation.navigate('Register', { role: roleFromRoute || 'customer' })}
-                        >
-                            <Text style={styles.linkText}>
-                                ¿No tienes cuenta? <Text style={styles.linkBold}>Regístrate</Text>
-                            </Text>
-                        </TouchableOpacity>
+                            <Text style={styles.footerLink}>Crear cuenta</Text>
+                        </Pressable>
                     </View>
                 </ScrollView>
             </KeyboardAvoidingView>
@@ -199,183 +273,120 @@ const LoginScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: Colors.background,
-    },
-    scrollContent: {
-        paddingHorizontal: 24,
-        paddingTop: 8,
-        paddingBottom: 24,
+    safe: { flex: 1, backgroundColor: Colors.surface },
+    flex: { flex: 1 },
+    scroll: {
         flexGrow: 1,
-        justifyContent: 'flex-start',
-    },
-    backButton: {
-        alignSelf: 'flex-start',
-        paddingVertical: 6,
-        paddingRight: 16,
-        marginBottom: 12,
-        marginTop: 2,
-    },
-    header: {
-        marginBottom: 20,
-        alignItems: 'center',
-    },
-    title: {
-
-        fontWeight: '700',
-        fontSize: 26,
-
-        color: Colors.text,
-        marginBottom: 6,
-    },
-    subtitle: {
-        fontSize: 15,
-        color: Colors.textSecondary,
-    },
-    form: {
+        justifyContent: 'space-between',
+        paddingHorizontal: Space.screen,
+        paddingTop: 12,
+        paddingBottom: 16,
         width: '100%',
+        maxWidth: 440,
+        alignSelf: 'center',
     },
-    googleButton: {
-        flexDirection: 'row',
+
+    roundBtn: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: FIELD_BG,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#FFFFFF',
+    },
+    illustration: { width: 128, height: 128, alignSelf: 'center', marginTop: 8, marginBottom: 20 },
+
+    title: {
+        ...Fonts.bold,
+        fontSize: 26,
+        lineHeight: 32,
+        letterSpacing: -0.6,
+        color: Colors.primary,
+        textAlign: 'center',
+    },
+    subtitle: { ...Fonts.regular, fontSize: 14, color: MUTED, textAlign: 'center', marginTop: 4 },
+    roleChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        alignSelf: 'center',
+        gap: 6,
+        marginTop: 12,
+        paddingHorizontal: 12,
+        paddingVertical: 5,
+        borderRadius: Radius.pill,
+        backgroundColor: Colors.primarySoft,
+    },
+    roleChipText: { ...Fonts.semibold, fontSize: 12, color: Colors.primary },
+
+    form: { marginTop: 28, gap: 18 },
+    fieldWrap: { gap: 6 },
+    label: { ...Fonts.semibold, fontSize: 12, letterSpacing: 0.2, color: Colors.text, paddingHorizontal: 4 },
+    field: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        height: 54,
+        paddingHorizontal: 18,
+        borderRadius: Radius.pill,
+        backgroundColor: FIELD_BG,
         borderWidth: 1.5,
-        borderColor: Colors.border,
-        borderRadius: 14,
-        paddingVertical: 14,
-        paddingHorizontal: 16,
-        marginBottom: 16,
-        elevation: 1,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 3,
+        borderColor: 'transparent',
     },
-    googleButtonText: {
-        color: Colors.text,
-        fontSize: 15,
-        fontWeight: '700',
-    },
-    buttonDisabled: {
-        opacity: 0.7,
-    },
-    dividerContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginVertical: 14,
-    },
-    dividerLine: {
-        flex: 1,
-        height: 1,
-        backgroundColor: Colors.border,
-    },
-    dividerText: {
-        marginHorizontal: 12,
-        fontSize: 13,
-        color: Colors.textSecondary,
-    },
-    inputContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: Colors.surface,
-        borderRadius: 14,
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        marginBottom: 16,
-        borderWidth: 1,
-        borderColor: Colors.border,
-        elevation: 1,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.03,
-        shadowRadius: 2,
-    },
-    inputIcon: {
-        marginRight: 10,
-    },
+    fieldFocused: { borderColor: Colors.primary, backgroundColor: Colors.surface },
     input: {
         flex: 1,
+        ...Fonts.regular,
         fontSize: 15,
         color: Colors.text,
+        paddingVertical: 0,
+        ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : null),
     },
-    atButton: {
-        backgroundColor: Colors.primarySoft,
+
+    domains: { flexDirection: 'row', gap: 8, marginTop: -8, paddingHorizontal: 4 },
+    domainChip: {
         paddingHorizontal: 12,
         paddingVertical: 6,
-        borderRadius: 8,
-        justifyContent: 'center',
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: Colors.primaryMuted,
-        marginLeft: 6,
-    },
-    atButtonText: {
-        fontSize: 16,
-        fontWeight: 'bold',
-        color: Colors.primary,
-    },
-    quickChipsRow: {
-        flexDirection: 'row',
-        gap: 8,
-        marginBottom: 16,
-        marginTop: -6,
-    },
-    quickChip: {
-        backgroundColor: Colors.background,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 20,
+        borderRadius: Radius.pill,
         borderWidth: 1,
         borderColor: Colors.border,
     },
-    quickChipText: {
-        fontSize: 12,
-        fontWeight: '600',
-        color: Colors.textSecondary,
-    },
-    forgotPasswordBtn: {
-        alignSelf: 'flex-end',
-        marginBottom: 16,
-        marginTop: -4,
-        paddingVertical: 4,
-    },
-    forgotPasswordText: {
-        color: Colors.primary,
-        fontSize: 13,
-        fontWeight: '600',
-    },
-    loginButton: {
+    domainText: { ...Fonts.medium, fontSize: 12, color: MUTED },
+
+    forgot: { alignSelf: 'flex-end', marginTop: -8, paddingHorizontal: 4 },
+    forgotText: { ...Fonts.semibold, fontSize: 13, color: Colors.primary },
+
+    ctaContainer: { alignSelf: 'stretch' },
+    cta: {
+        height: 56,
+        borderRadius: Radius.pill,
         backgroundColor: Colors.primary,
-        borderRadius: 14,
-        paddingVertical: 16,
         alignItems: 'center',
-        marginTop: 6,
-        marginBottom: 16,
-        elevation: 2,
-        shadowColor: Colors.primary,
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.25,
-        shadowRadius: 4,
+        justifyContent: 'center',
+        ...Shadow.float,
     },
-    loginButtonText: {
-        color: '#FFFFFF',
-        fontSize: 16,
-        fontWeight: 'bold',
+    ctaDisabled: { opacity: 0.7 },
+    ctaText: { ...Fonts.semibold, fontSize: 16, color: '#FFFFFF' },
+
+    divider: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+    dividerLine: { flex: 1, height: 1, backgroundColor: Colors.border },
+    dividerText: { ...Fonts.regular, fontSize: 13, color: '#9A9DAA' },
+
+    google: {
+        height: 56,
+        borderRadius: Radius.pill,
+        borderWidth: 1,
+        borderColor: Colors.border,
+        backgroundColor: Colors.surface,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 10,
     },
-    registerLinkContainer: {
-        paddingVertical: 8,
-    },
-    linkText: {
-        textAlign: 'center',
-        color: Colors.textSecondary,
-        fontSize: 14,
-    },
-    linkBold: {
-        color: Colors.primary,
-        fontWeight: 'bold',
-    },
+    googleText: { ...Fonts.semibold, fontSize: 15, color: Colors.text },
+
+    footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingTop: 28 },
+    footerText: { ...Fonts.regular, fontSize: 14, color: MUTED },
+    footerLink: { ...Fonts.semibold, fontSize: 14, color: Colors.accent },
 });
 
 export default LoginScreen;
