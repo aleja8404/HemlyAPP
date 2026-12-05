@@ -281,6 +281,19 @@ const SeamstressClientsScreen = ({ navigation }) => {
                                     </TouchableOpacity>
                                 </View>
 
+                                <TouchableOpacity
+                                    style={styles.measuresBtn}
+                                    accessibilityRole="button"
+                                    onPress={() => {
+                                        setDetailModalVisible(false);
+                                        navigation.navigate('Measurements', { clientId: String(selectedClient.id) });
+                                    }}
+                                >
+                                    <Ionicons name="ruler" size={18} color={Colors.primary} />
+                                    <Text style={styles.measuresBtnText}>Ver medidas</Text>
+                                    <Ionicons name="chevron-forward" size={16} color={Colors.primary} />
+                                </TouchableOpacity>
+
                                 <View style={styles.modalBottomActions}>
                                     <TouchableOpacity
                                         style={styles.deleteClientBtn}
@@ -310,6 +323,23 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: Colors.background,
+    },
+    measuresBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        width: '100%',
+        paddingVertical: 14,
+        paddingHorizontal: 16,
+        marginTop: 12,
+        borderRadius: 16,
+        backgroundColor: Colors.surfaceMuted,
+    },
+    measuresBtnText: {
+        flex: 1,
+        fontWeight: '600',
+        fontSize: 14,
+        color: Colors.primary,
     },
     header: {
         padding: 20,
