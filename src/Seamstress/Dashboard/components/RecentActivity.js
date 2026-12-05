@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../../../components/Icon';
 import { Colors } from '../../../constants/Colors';
+import { Radius, Shadow } from '../../../constants/Theme';
 import { getRecentClients, getRecentPayments } from '../services/dashboardService';
 
 const RecentActivity = ({ navigation }) => {
@@ -31,13 +32,13 @@ const RecentActivity = ({ navigation }) => {
     const getStatusStyle = (status) => {
         switch (status) {
             case 'Pagado':
-                return { bg: '#E8F5E9', text: Colors.success };
+                return { bg: Colors.successSoft, text: Colors.success };
             case 'Adelanto':
-                return { bg: '#E1F5FE', text: '#0288D1' };
+                return { bg: Colors.infoSoft, text: Colors.info };
             case 'Pendiente':
-                return { bg: '#FFF8E1', text: '#F57F17' };
+                return { bg: Colors.warningSoft, text: Colors.warning };
             default:
-                return { bg: '#F5F5F5', text: Colors.textSecondary };
+                return { bg: Colors.background, text: Colors.textSecondary };
         }
     };
 
@@ -182,23 +183,17 @@ const styles = StyleSheet.create({
     activityItem: {
         flexDirection: 'row',
         backgroundColor: Colors.surface,
-        borderRadius: 12,
-        padding: 14,
-        marginBottom: 10,
-        elevation: 1,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 3,
-        borderWidth: 1,
-        borderColor: '#F0F0F0',
+        borderRadius: Radius.tile,
+        padding: 16,
+        marginBottom: 12,
+        ...Shadow.soft,
         alignItems: 'center',
     },
     activityIcon: {
         width: 40,
         height: 40,
         borderRadius: 20,
-        backgroundColor: '#EDE7F6',
+        backgroundColor: Colors.primarySoft,
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: 12,
@@ -224,7 +219,7 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     clientSpendBadge: {
-        backgroundColor: '#E8F5E9',
+        backgroundColor: Colors.successSoft,
         paddingHorizontal: 8,
         paddingVertical: 2,
         borderRadius: 6,
@@ -265,14 +260,11 @@ const styles = StyleSheet.create({
         color: Colors.textSecondary,
     },
     emptyState: {
-        backgroundColor: Colors.surface,
-        borderRadius: 12,
+        backgroundColor: Colors.surfaceMuted,
+        borderRadius: Radius.tile,
         padding: 24,
         alignItems: 'center',
         justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: '#E0E0E0',
-        borderStyle: 'dashed',
     },
     emptyText: {
         color: Colors.textSecondary,

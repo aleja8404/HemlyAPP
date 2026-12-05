@@ -9,7 +9,7 @@ import {
     RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../../components/Icon';
 import { useFocusEffect } from '@react-navigation/native';
 import { Colors } from '../../constants/Colors';
 import { useAuth } from '../../context/AuthContext';
@@ -55,13 +55,13 @@ const CustomerDashboardScreen = ({ navigation }) => {
         switch (status) {
             case 'Completado':
             case 'Entregado':
-                return '#10B981';
+                return Colors.success;
             case 'En progreso':
             case 'Confección lista':
-                return '#F59E0B';
+                return Colors.warning;
             case 'Pendiente':
             default:
-                return '#64748B';
+                return Colors.textSecondary;
         }
     };
 
@@ -235,7 +235,7 @@ const CustomerDashboardScreen = ({ navigation }) => {
                                         <Ionicons name="chevron-forward" size={14} color={Colors.primary} style={{ marginLeft: 3 }} />
                                         {seamstress.hasGps && (
                                             <View style={styles.gpsBadge}>
-                                                <Ionicons name="navigate" size={10} color="#10B981" />
+                                                <Ionicons name="navigate" size={10} color={Colors.success} />
                                                 <Text style={styles.gpsBadgeText}>GPS</Text>
                                             </View>
                                         )}
@@ -267,7 +267,7 @@ const CustomerDashboardScreen = ({ navigation }) => {
                         ))
                     ) : (
                         <View style={styles.emptySeamstressesCard}>
-                            <Ionicons name="location-outline" size={24} color="#94A3B8" />
+                            <Ionicons name="location-outline" size={24} color={Colors.textMuted} />
                             <Text style={styles.emptySeamstressesText}>
                                 No hay modistas con ubicación activa cerca de ti
                             </Text>
@@ -299,8 +299,10 @@ const styles = StyleSheet.create({
         color: Colors.textSecondary,
     },
     userName: {
+
+        fontWeight: '700',
         fontSize: 22,
-        fontWeight: 'bold',
+
         color: Colors.text,
     },
     notificationBell: {
@@ -338,7 +340,7 @@ const styles = StyleSheet.create({
         width: 44,
         height: 44,
         borderRadius: 22,
-        backgroundColor: '#EEF2FF',
+        backgroundColor: Colors.primarySoft,
         justifyContent: 'center',
         alignItems: 'center',
         marginBottom: 8,
@@ -358,8 +360,10 @@ const styles = StyleSheet.create({
         marginBottom: 14,
     },
     sectionTitle: {
+
+        fontWeight: '700',
         fontSize: 18,
-        fontWeight: 'bold',
+
         color: Colors.text,
     },
     seeAll: {
@@ -406,7 +410,7 @@ const styles = StyleSheet.create({
     progressBar: {
         width: 70,
         height: 5,
-        backgroundColor: '#E2E8F0',
+        backgroundColor: Colors.border,
         borderRadius: 3,
         overflow: 'hidden',
     },
@@ -425,13 +429,13 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.05,
         shadowRadius: 3,
         borderWidth: 1,
-        borderColor: '#F1F5F9',
+        borderColor: Colors.background,
     },
     emptyIconCircle: {
         width: 56,
         height: 56,
         borderRadius: 28,
-        backgroundColor: '#EEF2FF',
+        backgroundColor: Colors.primarySoft,
         justifyContent: 'center',
         alignItems: 'center',
         marginBottom: 12,
@@ -480,9 +484,9 @@ const styles = StyleSheet.create({
         width: 46,
         height: 46,
         borderRadius: 23,
-        backgroundColor: '#EEF2FF',
+        backgroundColor: Colors.primarySoft,
         borderWidth: 1,
-        borderColor: '#C7D2FE',
+        borderColor: Colors.primaryMuted,
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: 12,
@@ -503,7 +507,7 @@ const styles = StyleSheet.create({
     gpsBadge: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#ECFDF5',
+        backgroundColor: Colors.successSoft,
         paddingHorizontal: 5,
         paddingVertical: 1,
         borderRadius: 6,
@@ -512,7 +516,7 @@ const styles = StyleSheet.create({
     gpsBadgeText: {
         fontSize: 9,
         fontWeight: 'bold',
-        color: '#10B981',
+        color: Colors.success,
         marginLeft: 2,
     },
     seamstressSpecialty: {
@@ -529,7 +533,7 @@ const styles = StyleSheet.create({
     seamstressRating: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#FEF3C7',
+        backgroundColor: Colors.warningSoft,
         paddingHorizontal: 8,
         paddingVertical: 4,
         borderRadius: 8,
@@ -538,7 +542,7 @@ const styles = StyleSheet.create({
         marginLeft: 4,
         fontSize: 13,
         fontWeight: 'bold',
-        color: '#92400E',
+        color: Colors.warning,
     },
     emptySeamstressesCard: {
         padding: 20,

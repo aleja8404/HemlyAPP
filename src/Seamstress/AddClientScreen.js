@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { Alert } from '../utils/Alert';
 import { Colors } from '../constants/Colors';
 import { ClientService } from '../services/ClientService';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../components/Icon';
 
 const AddClientScreen = ({ navigation, route }) => {
     const [name, setName] = useState('');
@@ -47,7 +48,7 @@ const AddClientScreen = ({ navigation, route }) => {
                 style={{ flex: 1 }}
             >
                 <View style={styles.header}>
-                    <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigation.goBack()} style={styles.backButton}>
                         <Ionicons name="arrow-back" size={24} color={Colors.text} />
                     </TouchableOpacity>
                     <Text style={styles.headerTitle}>Nuevo Cliente</Text>
@@ -57,35 +58,35 @@ const AddClientScreen = ({ navigation, route }) => {
                 <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Nombre Completo *</Text>
-                        <TextInput
+                        <TextInput accessibilityLabel="María Gómez"
                             style={styles.input}
                             value={name}
                             onChangeText={setName}
                             placeholder="Ej. María Gómez"
-                            placeholderTextColor="#94A3B8"
+                            placeholderTextColor={Colors.textMuted}
                         />
                     </View>
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Teléfono</Text>
-                        <TextInput
+                        <TextInput accessibilityLabel="300 123 4567"
                             style={styles.input}
                             value={phone}
                             onChangeText={setPhone}
                             placeholder="Ej. 300 123 4567"
-                            placeholderTextColor="#94A3B8"
+                            placeholderTextColor={Colors.textMuted}
                             keyboardType="phone-pad"
                         />
                     </View>
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Email</Text>
-                        <TextInput
+                        <TextInput accessibilityLabel="maria@email.com"
                             style={styles.input}
                             value={email}
                             onChangeText={setEmail}
                             placeholder="Ej. maria@email.com"
-                            placeholderTextColor="#94A3B8"
+                            placeholderTextColor={Colors.textMuted}
                             keyboardType="email-address"
                             autoCapitalize="none"
                         />
@@ -93,23 +94,23 @@ const AddClientScreen = ({ navigation, route }) => {
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Dirección / Ciudad</Text>
-                        <TextInput
+                        <TextInput accessibilityLabel="Calle 100 # 15-20, Bogotá"
                             style={styles.input}
                             value={address}
                             onChangeText={setAddress}
                             placeholder="Ej. Calle 100 # 15-20, Bogotá"
-                            placeholderTextColor="#94A3B8"
+                            placeholderTextColor={Colors.textMuted}
                         />
                     </View>
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Notas y Medidas Especiales</Text>
-                        <TextInput
+                        <TextInput accessibilityLabel="Preferencias, tipo de prendas, medidas, etc."
                             style={[styles.input, styles.textArea]}
                             value={notes}
                             onChangeText={setNotes}
                             placeholder="Preferencias, tipo de prendas, medidas, etc."
-                            placeholderTextColor="#94A3B8"
+                            placeholderTextColor={Colors.textMuted}
                             multiline
                             numberOfLines={4}
                             textAlignVertical="top"
@@ -149,8 +150,10 @@ const styles = StyleSheet.create({
         borderBottomColor: Colors.border,
     },
     headerTitle: {
+
+        fontWeight: '700',
         fontSize: 18,
-        fontWeight: 'bold',
+
         color: Colors.text,
     },
     content: {

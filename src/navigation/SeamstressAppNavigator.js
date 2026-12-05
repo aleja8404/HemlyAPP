@@ -1,10 +1,17 @@
 import React from 'react';
-import { Platform } from 'react-native';
+import { tabScreenOptions } from './tabStyles';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../constants/Colors';
+
+const TAB_ICONS = {
+    Dashboard: 'home',
+    Clients: 'people',
+    Patterns: 'cut',
+    Payments: 'wallet',
+    Chat: 'chatbubble',
+    Profile: 'person',
+};
 
 // Seamstress Screen Imports
 import DashboardScreen from '../Seamstress/Dashboard/DashboardScreen';
@@ -27,57 +34,8 @@ const Stack = createNativeStackNavigator();
 const SeamstressTabNavigator = () => {
     const insets = useSafeAreaInsets();
 
-    const bottomPadding = Platform.OS === 'ios'
-        ? Math.max(insets.bottom, 24)
-        : (insets.bottom > 20 ? insets.bottom + 10 : 45);
-
-    const tabHeight = (Platform.OS === 'ios' ? 58 : 54) + bottomPadding;
-
     return (
-        <Tab.Navigator
-            screenOptions={({ route }) => ({
-                headerShown: false,
-                tabBarIcon: ({ focused, color, size }) => {
-                    let iconName;
-
-                    if (route.name === 'Dashboard') {
-                        iconName = focused ? 'home' : 'home-outline';
-                    } else if (route.name === 'Clients') {
-                        iconName = focused ? 'people' : 'people-outline';
-                    } else if (route.name === 'Patterns') {
-                        iconName = focused ? 'cut' : 'cut-outline';
-                    } else if (route.name === 'Payments') {
-                        iconName = focused ? 'card' : 'card-outline';
-                    } else if (route.name === 'Profile') {
-                        iconName = focused ? 'person' : 'person-outline';
-                    } else if (route.name === 'Chat') {
-                        iconName = focused ? 'chatbubbles' : 'chatbubbles-outline';
-                    }
-
-                    return <Ionicons name={iconName} size={size} color={color} />;
-                },
-                tabBarActiveTintColor: Colors.primary,
-                tabBarInactiveTintColor: 'gray',
-                tabBarStyle: {
-                    height: tabHeight,
-                    paddingBottom: bottomPadding,
-                    paddingTop: 8,
-                    borderTopWidth: 1,
-                    borderTopColor: '#E5E7EB',
-                    backgroundColor: '#FFFFFF',
-                    elevation: 12,
-                    shadowColor: '#000',
-                    shadowOffset: { width: 0, height: -2 },
-                    shadowOpacity: 0.1,
-                    shadowRadius: 4,
-                },
-                tabBarLabelStyle: {
-                    fontSize: 11,
-                    fontWeight: '600',
-                    marginBottom: 2,
-                },
-            })}
-        >
+        <Tab.Navigator screenOptions={tabScreenOptions({ insets, iconFor: (name) => TAB_ICONS[name] })}>
             <Tab.Screen 
                 name="Dashboard" 
                 component={DashboardScreen} 
@@ -91,7 +49,7 @@ const SeamstressTabNavigator = () => {
             <Tab.Screen 
                 name="Patterns" 
                 component={SeamstressPatternsScreen} 
-                options={{ title: 'Patrones', tabBarLabel: 'Patrones' }} 
+                options={{ title: 'Moldes', tabBarLabel: 'Moldes' }}
             />
             <Tab.Screen 
                 name="Payments" 

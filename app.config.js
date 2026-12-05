@@ -7,17 +7,13 @@ module.exports = {
     orientation: "portrait",
     icon: "./assets/icon.png",
     userInterfaceStyle: "light",
-    splash: {
-      image: "./assets/icon.png",
-      resizeMode: "contain",
-      backgroundColor: "#ffffff"
-    },
     ios: {
       supportsTablet: true,
       infoPlist: {
+        CADisableMinimumFrameDurationOnPhone: true,
         NSLocationWhenInUseUsageDescription: "Hemly necesita acceder a tu ubicación mientras usas la app para mostrarte modistas cercanas o fijar la ubicación de tu taller.",
-        NSLocationAlwaysAndWhenInUseUsageDescription: "Hemly necesita acceder a tu ubicación para geolocalizar tu taller o mostrarte las modistas cercanas en el mapa.",
-        NSLocationAlwaysUsageDescription: "Hemly necesita acceder a tu ubicación en todo momento para mantener actualizado el mapa de modistas cercanas."
+        NSCameraUsageDescription: "Hemly usa la cámara para fotografiar telas y analizarlas.",
+        NSPhotoLibraryUsageDescription: "Hemly necesita acceder a tus fotos para analizar telas y subir imágenes."
       }
     },
     android: {
@@ -26,13 +22,14 @@ module.exports = {
         backgroundColor: "#ffffff"
       },
       edgeToEdgeEnabled: true,
-      package: "com.anonymous.Hemly",
+      package: "com.hemly.app",
       permissions: [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION",
-        "ACCESS_BACKGROUND_LOCATION",
-        "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_LOCATION"
+        "ACCESS_FINE_LOCATION"
+      ],
+      blockedPermissions: [
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.FOREGROUND_SERVICE_LOCATION"
       ],
       config: {
         googleMaps: {
@@ -45,14 +42,23 @@ module.exports = {
     },
     plugins: [
       "expo-web-browser",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          // Mismo azul y mismo tamaño que el inicio de la animación (src/components/IntroSplash.js)
+          image: "./assets/splash-logo.png",
+          imageWidth: 200,
+          resizeMode: "contain",
+          backgroundColor: "#041648"
+        }
+      ],
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Permite a Hemly acceder a tu ubicación siempre para geolocalizar talleres y modistas cercanas.",
-          "locationAlwaysPermission": "Permite a Hemly acceder a tu ubicación siempre.",
           "locationWhenInUsePermission": "Permite a Hemly acceder a tu ubicación mientras usas la aplicación para mostrar modistas y talleres cercanos.",
-          "isAndroidBackgroundLocationEnabled": true,
-          "isAndroidForegroundServiceEnabled": true
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false
         }
       ]
     ]

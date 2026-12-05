@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../../components/Icon';
 import { Colors } from '../../constants/Colors';
 import { useAuth } from '../../context/AuthContext';
 import { OrderService } from '../../services/OrderService';
@@ -55,13 +55,13 @@ const OrderDetailScreen = ({ navigation, route }) => {
         switch (status) {
             case 'Completado':
             case 'Entregado':
-                return '#10B981';
+                return Colors.success;
             case 'En progreso':
             case 'Confección lista':
-                return '#F59E0B';
+                return Colors.warning;
             case 'Pendiente':
             default:
-                return '#64748B';
+                return Colors.textSecondary;
         }
     };
 
@@ -121,7 +121,7 @@ const OrderDetailScreen = ({ navigation, route }) => {
     return (
         <SafeAreaView style={styles.container}>
             <View style={styles.header}>
-                <TouchableOpacity onPress={() => navigation.goBack()}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigation.goBack()}>
                     <Ionicons name="arrow-back" size={24} color={Colors.text} />
                 </TouchableOpacity>
                 <Text style={styles.headerTitle}>Detalles del Pedido</Text>
@@ -186,7 +186,7 @@ const OrderDetailScreen = ({ navigation, route }) => {
                             </View>
                         </TouchableOpacity>
                         <View style={styles.seamstressActions}>
-                            <TouchableOpacity style={styles.actionButton} onPress={handleCallSeamstress}>
+                            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Llamar" style={styles.actionButton} onPress={handleCallSeamstress}>
                                 <Ionicons name="call" size={20} color={Colors.primary} />
                             </TouchableOpacity>
                             <TouchableOpacity style={styles.actionButton} onPress={handleMessageSeamstress}>
@@ -278,8 +278,10 @@ const styles = StyleSheet.create({
         borderBottomColor: Colors.border,
     },
     headerTitle: {
+
+        fontWeight: '700',
         fontSize: 18,
-        fontWeight: 'bold',
+
         color: Colors.text,
     },
     content: {

@@ -5,20 +5,21 @@ import {
     StyleSheet,
     TextInput,
     TouchableOpacity,
-    Alert,
     KeyboardAvoidingView,
     Platform,
     ScrollView,
     ActivityIndicator,
     Linking,
 } from 'react-native';
+import { Alert } from '../../utils/Alert';
 import { Colors } from '../../constants/Colors';
 import { useAuth } from '../../context/AuthContext';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../../components/Icon';
 import * as Location from 'expo-location';
 import RegisterSuccessModal from '../../components/RegisterSuccessModal';
 import { SupabaseAuthService } from '../../services/supabaseClient';
+import { MIN_PASSWORD_LENGTH } from '../../utils/authErrors';
 
 const RegisterScreen = ({ navigation, route }) => {
     const { role } = route?.params || { role: 'seamstress' };
@@ -144,8 +145,8 @@ const RegisterScreen = ({ navigation, route }) => {
             return;
         }
 
-        if (password.length < 6) {
-            Alert.alert('Contraseña corta', 'La contraseña debe tener al menos 6 caracteres.');
+        if (password.length < MIN_PASSWORD_LENGTH) {
+            Alert.alert('Contraseña corta', `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
             return;
         }
 
@@ -175,21 +176,18 @@ const RegisterScreen = ({ navigation, route }) => {
             // autoSetUser = false para poder mostrar el modal de éxito primero
             const res = await register(userProfile, false);
             if (res && res.success === false) {
-                if (res.alreadyRegistered) {
-                    Alert.alert(
-                        'Correo ya registrado',
-                        res.error || 'Este correo electrónico ya se encuentra registrado en Hemly. Por favor inicia sesión.',
-                        [
-                            { text: 'Cancelar', style: 'cancel' },
-                            {
-                                text: 'Iniciar Sesión',
-                                onPress: () => navigation.navigate('Login', { role })
-                            }
-                        ]
-                    );
-                } else {
-                    Alert.alert('Error en Registro', res.error || 'Ocurrió un inconveniente al crear la cuenta.');
-                }
+                // Mismo aviso exista o no el correo, para no revelar qué cuentas hay.
+                Alert.alert(
+                    res.needsConfirmation ? 'Confirma tu correo' : 'No se pudo crear la cuenta',
+                    res.error || 'No pudimos crear la cuenta. Si ya tienes una, inicia sesión o recupera tu contraseña.',
+                    [
+                        { text: 'Cerrar', style: 'cancel' },
+                        {
+                            text: 'Iniciar Sesión',
+                            onPress: () => navigation.navigate('Login', { role })
+                        }
+                    ]
+                );
                 return;
             }
 
@@ -224,7 +222,7 @@ const RegisterScreen = ({ navigation, route }) => {
                 style={{ flex: 1 }}
             >
                 <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver"
                         onPress={() => {
                             if (navigation.canGoBack()) {
                                 navigation.goBack();
@@ -272,7 +270,7 @@ const RegisterScreen = ({ navigation, route }) => {
                         <View style={styles.row}>
                             <View style={[styles.inputContainer, styles.halfWidth]}>
                                 <Ionicons name="person-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                <TextInput
+                                <TextInput accessibilityLabel="Nombres *"
                                     style={styles.input}
                                     placeholder="Nombres *"
                                     value={firstName}
@@ -281,7 +279,7 @@ const RegisterScreen = ({ navigation, route }) => {
                             </View>
                             <View style={[styles.inputContainer, styles.halfWidth]}>
                                 <Ionicons name="person-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                <TextInput
+                                <TextInput accessibilityLabel="Apellidos *"
                                     style={styles.input}
                                     placeholder="Apellidos *"
                                     value={lastName}
@@ -292,7 +290,7 @@ const RegisterScreen = ({ navigation, route }) => {
 
                         <View style={styles.inputContainer}>
                             <Ionicons name="mail-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                            <TextInput
+                            <TextInput accessibilityLabel="Correo electrónico *"
                                 style={styles.input}
                                 placeholder="Correo electrónico *"
                                 value={email}
@@ -326,7 +324,7 @@ const RegisterScreen = ({ navigation, route }) => {
 
                         <View style={styles.inputContainer}>
                             <Ionicons name="call-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                            <TextInput
+                            <TextInput accessibilityLabel="Teléfono / WhatsApp *"
                                 style={styles.input}
                                 placeholder="Teléfono / WhatsApp *"
                                 value={phone}
@@ -337,9 +335,9 @@ const RegisterScreen = ({ navigation, route }) => {
 
                         <View style={styles.inputContainer}>
                             <Ionicons name="lock-closed-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                            <TextInput
+                            <TextInput accessibilityLabel={`Contraseña (mínimo ${MIN_PASSWORD_LENGTH} caracteres) *`}
                                 style={styles.input}
-                                placeholder="Contraseña (mínimo 6 caracteres) *"
+                                placeholder={`Contraseña (mínimo ${MIN_PASSWORD_LENGTH} caracteres) *`}
                                 value={password}
                                 onChangeText={setPassword}
                                 secureTextEntry
@@ -350,7 +348,7 @@ const RegisterScreen = ({ navigation, route }) => {
                         {role === 'seamstress' && (
                             <>
                                 <View style={styles.sectionHeaderRow}>
-                                    <Ionicons name="location" size={20} color="#3B2896" style={{ marginRight: 6 }} />
+                                    <Ionicons name="location" size={20} color={Colors.primary} style={{ marginRight: 6 }} />
                                     <Text style={styles.sectionTitle}>Ubicación de tu Taller de Costura</Text>
                                 </View>
                                 <Text style={styles.sectionSubtitle}>
@@ -359,7 +357,7 @@ const RegisterScreen = ({ navigation, route }) => {
 
                                 <View style={styles.inputContainer}>
                                     <Ionicons name="storefront-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                    <TextInput
+                                    <TextInput accessibilityLabel="Nombre de tu Taller o Estudio (Opcional)"
                                         style={styles.input}
                                         placeholder="Nombre de tu Taller o Estudio (Opcional)"
                                         value={workshopName}
@@ -369,7 +367,7 @@ const RegisterScreen = ({ navigation, route }) => {
 
                                 <View style={styles.inputContainer}>
                                     <Ionicons name="ribbon-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                    <TextInput
+                                    <TextInput accessibilityLabel="Especialidades (ej. Vestidos, Trajes, Arreglos)"
                                         style={styles.input}
                                         placeholder="Especialidades (ej. Vestidos, Trajes, Arreglos)"
                                         value={specialties}
@@ -379,7 +377,7 @@ const RegisterScreen = ({ navigation, route }) => {
 
                                 <View style={styles.inputContainer}>
                                     <Ionicons name="navigate-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                    <TextInput
+                                    <TextInput accessibilityLabel="Dirección del Taller (ej. Calle 72 # 11-86) *"
                                         style={styles.input}
                                         placeholder="Dirección del Taller (ej. Calle 72 # 11-86) *"
                                         value={address}
@@ -390,7 +388,7 @@ const RegisterScreen = ({ navigation, route }) => {
                                 <View style={styles.row}>
                                     <View style={[styles.inputContainer, styles.halfWidth]}>
                                         <Ionicons name="home-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                        <TextInput
+                                        <TextInput accessibilityLabel="Barrio / Sector"
                                             style={styles.input}
                                             placeholder="Barrio / Sector"
                                             value={neighborhood}
@@ -399,7 +397,7 @@ const RegisterScreen = ({ navigation, route }) => {
                                     </View>
                                     <View style={[styles.inputContainer, styles.halfWidth]}>
                                         <Ionicons name="business-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                        <TextInput
+                                        <TextInput accessibilityLabel="Ciudad"
                                             style={styles.input}
                                             placeholder="Ciudad"
                                             value={city}
@@ -416,12 +414,12 @@ const RegisterScreen = ({ navigation, route }) => {
                                     activeOpacity={0.8}
                                 >
                                     {isFetchingLocation ? (
-                                        <ActivityIndicator size="small" color="#3B2896" style={{ marginRight: 8 }} />
+                                        <ActivityIndicator size="small" color={Colors.primary} style={{ marginRight: 8 }} />
                                     ) : (
                                         <Ionicons
                                             name={locationCoords ? "checkmark-circle" : "locate"}
                                             size={20}
-                                            color={locationCoords ? "#10B981" : "#3B2896"}
+                                            color={locationCoords ? Colors.success : Colors.primary}
                                             style={{ marginRight: 8 }}
                                         />
                                     )}
@@ -437,7 +435,7 @@ const RegisterScreen = ({ navigation, route }) => {
                                 {/* Location Status Card */}
                                 {locationCoords && (
                                     <View style={styles.locationSuccessCard}>
-                                        <Ionicons name="map" size={20} color="#10B981" style={{ marginRight: 8 }} />
+                                        <Ionicons name="map" size={20} color={Colors.success} style={{ marginRight: 8 }} />
                                         <View style={{ flex: 1 }}>
                                             <Text style={styles.locationSuccessTitle}>Taller geolocalizado en el mapa</Text>
                                             <Text style={styles.locationSuccessCoords}>
@@ -457,7 +455,7 @@ const RegisterScreen = ({ navigation, route }) => {
                                 <View style={styles.row}>
                                     <View style={[styles.inputContainer, styles.halfWidth]}>
                                         <Ionicons name="person-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                        <TextInput
+                                        <TextInput accessibilityLabel="Género"
                                             style={styles.input}
                                             placeholder="Género"
                                             value={gender}
@@ -467,7 +465,7 @@ const RegisterScreen = ({ navigation, route }) => {
 
                                     <View style={[styles.inputContainer, styles.halfWidth]}>
                                         <Ionicons name="calendar-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                        <TextInput
+                                        <TextInput accessibilityLabel="Fecha Nac."
                                             style={styles.input}
                                             placeholder="Fecha Nac."
                                             value={birthDate}
@@ -478,7 +476,7 @@ const RegisterScreen = ({ navigation, route }) => {
 
                                 <View style={styles.inputContainer}>
                                     <Ionicons name="location" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                    <TextInput
+                                    <TextInput accessibilityLabel="Dirección completa"
                                         style={styles.input}
                                         placeholder="Dirección completa"
                                         value={address}
@@ -489,7 +487,7 @@ const RegisterScreen = ({ navigation, route }) => {
                                 <View style={styles.row}>
                                     <View style={[styles.inputContainer, styles.halfWidth]}>
                                         <Ionicons name="home" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                        <TextInput
+                                        <TextInput accessibilityLabel="Barrio"
                                             style={styles.input}
                                             placeholder="Barrio"
                                             value={neighborhood}
@@ -498,7 +496,7 @@ const RegisterScreen = ({ navigation, route }) => {
                                     </View>
                                     <View style={[styles.inputContainer, styles.halfWidth]}>
                                         <Ionicons name="business" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                        <TextInput
+                                        <TextInput accessibilityLabel="Ciudad"
                                             style={styles.input}
                                             placeholder="Ciudad"
                                             value={city}
@@ -514,12 +512,12 @@ const RegisterScreen = ({ navigation, route }) => {
                                     activeOpacity={0.8}
                                 >
                                     {isFetchingLocation ? (
-                                        <ActivityIndicator size="small" color="#3B2896" style={{ marginRight: 8 }} />
+                                        <ActivityIndicator size="small" color={Colors.primary} style={{ marginRight: 8 }} />
                                     ) : (
                                         <Ionicons
                                             name={locationCoords ? "checkmark-circle" : "locate"}
                                             size={18}
-                                            color={locationCoords ? "#10B981" : "#3B2896"}
+                                            color={locationCoords ? Colors.success : Colors.primary}
                                             style={{ marginRight: 8 }}
                                         />
                                     )}
@@ -535,7 +533,7 @@ const RegisterScreen = ({ navigation, route }) => {
                                 {/* Location Status Card for Customers */}
                                 {locationCoords && (
                                     <View style={styles.locationSuccessCard}>
-                                        <Ionicons name="map" size={20} color="#10B981" style={{ marginRight: 8 }} />
+                                        <Ionicons name="map" size={20} color={Colors.success} style={{ marginRight: 8 }} />
                                         <View style={{ flex: 1 }}>
                                             <Text style={styles.locationSuccessTitle}>Ubicación fijada en el mapa</Text>
                                             <Text style={styles.locationSuccessCoords}>
@@ -616,8 +614,9 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     title: {
+
+        fontWeight: '700',
         fontSize: 26,
-        fontWeight: 'bold',
         color: Colors.text,
         marginBottom: 6,
     },
@@ -652,7 +651,7 @@ const styles = StyleSheet.create({
         paddingVertical: 13,
         marginBottom: 14,
         borderWidth: 1,
-        borderColor: '#E8E8E8',
+        borderColor: Colors.border,
         elevation: 1,
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 1 },
@@ -668,20 +667,20 @@ const styles = StyleSheet.create({
         color: Colors.text,
     },
     atButton: {
-        backgroundColor: '#EEF2FF',
+        backgroundColor: Colors.primarySoft,
         paddingHorizontal: 12,
         paddingVertical: 6,
         borderRadius: 8,
         justifyContent: 'center',
         alignItems: 'center',
         borderWidth: 1,
-        borderColor: '#C7D2FE',
+        borderColor: Colors.primaryMuted,
         marginLeft: 6,
     },
     atButtonText: {
         fontSize: 16,
         fontWeight: 'bold',
-        color: '#3B2896',
+        color: Colors.primary,
     },
     quickChipsRow: {
         flexDirection: 'row',
@@ -690,27 +689,27 @@ const styles = StyleSheet.create({
         marginTop: -4,
     },
     quickChip: {
-        backgroundColor: '#F1F5F9',
+        backgroundColor: Colors.background,
         paddingHorizontal: 12,
         paddingVertical: 6,
         borderRadius: 20,
         borderWidth: 1,
-        borderColor: '#E2E8F0',
+        borderColor: Colors.border,
     },
     quickChipText: {
         fontSize: 12,
         fontWeight: '600',
-        color: '#475569',
+        color: Colors.textSecondary,
     },
     button: {
-        backgroundColor: '#3B2896',
+        backgroundColor: Colors.primary,
         borderRadius: 14,
         paddingVertical: 16,
         alignItems: 'center',
         marginTop: 14,
         marginBottom: 16,
         elevation: 2,
-        shadowColor: '#3B2896',
+        shadowColor: Colors.primary,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.25,
         shadowRadius: 4,
@@ -733,7 +732,7 @@ const styles = StyleSheet.create({
         paddingVertical: 8,
     },
     linkBold: {
-        color: '#3B2896',
+        color: Colors.primary,
         fontWeight: 'bold',
     },
     sectionHeaderRow: {
@@ -744,7 +743,7 @@ const styles = StyleSheet.create({
     },
     sectionSubtitle: {
         fontSize: 13,
-        color: '#64748B',
+        color: Colors.textSecondary,
         marginBottom: 14,
         lineHeight: 18,
     },
@@ -752,9 +751,9 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#EEF2FF',
+        backgroundColor: Colors.primarySoft,
         borderWidth: 1.5,
-        borderColor: '#C7D2FE',
+        borderColor: Colors.primaryMuted,
         borderRadius: 14,
         paddingVertical: 14,
         paddingHorizontal: 16,
@@ -762,23 +761,23 @@ const styles = StyleSheet.create({
         elevation: 1,
     },
     locationButtonActive: {
-        backgroundColor: '#ECFDF5',
-        borderColor: '#A7F3D0',
+        backgroundColor: Colors.successSoft,
+        borderColor: Colors.successSoft,
     },
     locationButtonText: {
         fontSize: 14,
         fontWeight: '700',
-        color: '#3B2896',
+        color: Colors.primary,
     },
     locationButtonTextActive: {
-        color: '#059669',
+        color: Colors.success,
     },
     locationSuccessCard: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F0FDF4',
+        backgroundColor: Colors.successSoft,
         borderWidth: 1,
-        borderColor: '#BBF7D0',
+        borderColor: Colors.successSoft,
         borderRadius: 12,
         padding: 12,
         marginBottom: 16,
@@ -786,11 +785,11 @@ const styles = StyleSheet.create({
     locationSuccessTitle: {
         fontSize: 13,
         fontWeight: '700',
-        color: '#166534',
+        color: Colors.success,
     },
     locationSuccessCoords: {
         fontSize: 12,
-        color: '#15803D',
+        color: Colors.success,
         marginTop: 1,
     },
     googleButton: {
@@ -799,7 +798,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         backgroundColor: '#FFFFFF',
         borderWidth: 1.5,
-        borderColor: '#E2E8F0',
+        borderColor: Colors.border,
         borderRadius: 14,
         paddingVertical: 14,
         paddingHorizontal: 16,
@@ -811,7 +810,7 @@ const styles = StyleSheet.create({
         shadowRadius: 3,
     },
     googleButtonText: {
-        color: '#1E293B',
+        color: Colors.text,
         fontSize: 15,
         fontWeight: '700',
     },
@@ -823,7 +822,7 @@ const styles = StyleSheet.create({
     dividerLine: {
         flex: 1,
         height: 1,
-        backgroundColor: '#E2E8F0',
+        backgroundColor: Colors.border,
     },
     dividerText: {
         marginHorizontal: 12,

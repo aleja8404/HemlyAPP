@@ -8,31 +8,48 @@ import {
     ActivityIndicator,
     RefreshControl,
     Linking,
-    Alert,
-    Modal,
+    Platform,
+    Image,
 } from 'react-native';
+import { Alert } from '../../utils/Alert';
 import { Colors } from '../../constants/Colors';
+import { Fonts, Radius, Shadow, Space, Type } from '../../constants/Theme';
 import { useAuth } from '../../context/AuthContext';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '../../components/Icon';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
+import { StatusBar } from 'expo-status-bar';
 import * as Location from 'expo-location';
 import { supabase } from '../../services/supabaseClient';
-import StatCard from './components/StatCard';
+import Animated, { FadeInDown, Easing } from 'react-native-reanimated';
+import PressableScale from '../../components/PressableScale';
+import { haptic } from '../../utils/haptics';
 import SimpleChart from './components/SimpleChart';
 import RecentActivity from './components/RecentActivity';
 import { getDashboardData } from './services/dashboardService';
 
+// Entrada de las secciones: solo la primera vez que se monta el inicio (la pestaña queda montada),
+// 8 px de recorrido, 260 ms, escalonada 50 ms. Con "reducir movimiento" Reanimated la omite.
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const ILLUSTRATION = require('../../../assets/illustrations/maquina-coser.png');
+// En web, las animaciones de entrada de Reanimated dejan las secciones fuera de su lugar
+// (se superponen), así que allí no se usan.
+const ENTER = [0, 1, 2, 3, 4].map((i) =>
+    Platform.OS === 'web'
+        ? undefined
+        : FadeInDown.duration(260).delay(i * 50).easing(EASE_OUT).withInitialValues({ transform: [{ translateY: 8 }] })
+);
+
 const DashboardScreen = ({ navigation }) => {
     const { user } = useAuth();
+    const insets = useSafeAreaInsets();
+    const focused = useIsFocused();
     const [selectedPeriod, setSelectedPeriod] = useState('month');
     const [dashboardData, setDashboardData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [workshopLocationActive, setWorkshopLocationActive] = useState(true);
     const [isUpdatingLocation, setIsUpdatingLocation] = useState(false);
-    const [locationModalVisible, setLocationModalVisible] = useState(false);
-    const [hasSkippedLocation, setHasSkippedLocation] = useState(false);
 
     const checkWorkshopLocation = useCallback(async (interactive = false) => {
         try {
@@ -54,10 +71,8 @@ const DashboardScreen = ({ navigation }) => {
 
                 const { status } = await Location.getForegroundPermissionsAsync();
                 if (status !== 'granted') {
+                    // Solo se muestra el aviso dentro del inicio; nunca una ventana que interrumpa.
                     setWorkshopLocationActive(false);
-                    if (!hasSkippedLocation) {
-                        setLocationModalVisible(true);
-                    }
                     return;
                 }
                 return;
@@ -85,7 +100,6 @@ const DashboardScreen = ({ navigation }) => {
             if (loc?.coords && user?.email) {
                 const { latitude, longitude } = loc.coords;
                 setWorkshopLocationActive(true);
-                setLocationModalVisible(false);
 
                 // Guardar la ubicación fija y permanente del taller en Supabase
                 try {
@@ -121,7 +135,7 @@ const DashboardScreen = ({ navigation }) => {
         } finally {
             setIsUpdatingLocation(false);
         }
-    }, [user, hasSkippedLocation]);
+    }, [user]);
 
     const loadDashboardData = useCallback(async () => {
         try {
@@ -154,7 +168,7 @@ const DashboardScreen = ({ navigation }) => {
             <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
                 <View style={styles.loadingContainer}>
                     <ActivityIndicator size="large" color={Colors.primary} />
-                    <Text style={styles.loadingText}>Cargando estadísticas reales...</Text>
+                    <Text style={styles.loadingText}>Cargando tu taller…</Text>
                 </View>
             </SafeAreaView>
         );
@@ -166,208 +180,200 @@ const DashboardScreen = ({ navigation }) => {
     };
 
     const periodLabels = {
-        week: 'Últimos 7 días',
-        month: 'Últimos 6 meses',
-        year: 'Últimos 4 años'
+        week: 'últimos 7 días',
+        month: 'últimos 6 meses',
+        year: 'últimos 4 años'
     };
 
-    return (
-        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-            <ScrollView
-                contentContainerStyle={styles.scrollContent}
-                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[Colors.primary]} />}
-            >
-                {/* Cabecera */}
-                <View style={styles.header}>
-                    <View>
-                        <Text style={styles.greeting}>Panel de Control</Text>
-                        <Text style={styles.userName}>{user?.name || 'Modista'}</Text>
-                    </View>
-                    <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
-                        <View style={styles.profileIcon}>
-                            <Text style={styles.profileInitial}>{user?.name?.[0] || 'M'}</Text>
-                        </View>
-                    </TouchableOpacity>
-                </View>
+    const firstName = (user?.name || '').trim().split(/\s+/)[0] || 'Modista';
+    const hour = new Date().getHours();
+    const greeting = hour < 12 ? 'Buenos días,' : hour < 19 ? 'Buenas tardes,' : 'Buenas noches,';
+    const money = (n) => `$ ${Math.round(n || 0).toLocaleString('es-CO')}`;
 
-                {/* Banner de Requisito de Ubicación del Taller */}
-                {!workshopLocationActive ? (
-                    <TouchableOpacity
-                        style={styles.locationRequirementCard}
-                        onPress={() => checkWorkshopLocation(true)}
-                        activeOpacity={0.88}
-                    >
-                        <View style={styles.locationAlertIconWrap}>
-                            <Ionicons name="location" size={24} color="#DC2626" />
-                        </View>
-                        <View style={{ flex: 1, marginLeft: 12 }}>
-                            <Text style={styles.locationAlertTitle}>Ubicación del Taller Requerida</Text>
-                            <Text style={styles.locationAlertSubtitle}>
-                                Activa el GPS para que los clientes cercanos puedan ver y contactar tu taller en el mapa.
-                            </Text>
-                            <View style={styles.locationActionPill}>
-                                <Text style={styles.locationActionPillText}>📍 Activar Ubicación Ahora</Text>
-                            </View>
-                        </View>
-                        <Ionicons name="chevron-forward" size={20} color="#DC2626" />
-                    </TouchableOpacity>
-                ) : (
-                    <View style={styles.locationActivePill}>
-                        <View style={styles.activeDot} />
-                        <Text style={styles.locationActiveText}>
-                            Taller geolocalizado • Visible para clientes cercanos en el mapa
-                        </Text>
-                        {isUpdatingLocation && (
-                            <ActivityIndicator size="small" color="#059669" style={{ marginLeft: 6 }} />
-                        )}
+    const payments = dashboardData?.payments || {};
+    const pendingCount = payments.pendingCount || 0;
+    const newClients = dashboardData?.clients?.newThisPeriod || 0;
+    const totalClients = dashboardData?.clients?.total || 0;
+
+    const quickActions = [
+        { key: 'client', label: 'Nuevo cliente', hint: 'Ficha y medidas', icon: 'person-add-outline', route: 'AddClient', primary: true },
+        { key: 'payment', label: 'Registrar pago', hint: 'Abonos y saldos', icon: 'wallet-outline', route: 'AddPayment' },
+        { key: 'measure', label: 'Tomar medidas', hint: 'Por tipo de prenda', icon: 'ruler', route: 'AddMeasurement' },
+        { key: 'fabric', label: 'Identificar tela', hint: 'Con una foto', icon: 'sparkles-outline', route: 'FabricAI', ai: true },
+    ];
+
+    return (
+        <SafeAreaView style={styles.container} edges={['left', 'right']}>
+            {focused && <StatusBar style="dark" />}
+            <ScrollView
+                contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + 16 }]}
+                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[Colors.primary]} tintColor={Colors.primary} />}
+            >
+                {/* Saludo */}
+                <Animated.View entering={ENTER[0]} style={styles.header}>
+                    <View style={{ flex: 1 }}>
+                        <Text style={styles.greetingSmall}>{greeting}</Text>
+                        <Text style={Type.display} accessibilityRole="header" numberOfLines={1}>{firstName}</Text>
                     </View>
+                    <PressableScale
+                        onPress={() => navigation.navigate('Profile')}
+                        accessibilityLabel="Ir a tu perfil"
+                        hitSlop={8}
+                        style={styles.avatar}
+                        scaleTo={0.92}
+                    >
+                        <Text style={styles.avatarInitial}>{firstName[0]?.toUpperCase()}</Text>
+                    </PressableScale>
+                </Animated.View>
+
+                {/* Ubicación del taller: aviso dentro del inicio, sin ventanas emergentes */}
+                {!workshopLocationActive && (
+                    <Animated.View entering={ENTER[1]}>
+                        <PressableScale
+                            style={styles.locationCard}
+                            onPress={() => checkWorkshopLocation(true)}
+                            accessibilityLabel="Ubicar mi taller en el mapa"
+                        >
+                            <View style={styles.locationIcon}>
+                                <Ionicons name="location-outline" size={20} color={Colors.accent} />
+                            </View>
+                            <View style={styles.locationBody}>
+                                <Text style={styles.locationTitle}>Ubica tu taller en el mapa</Text>
+                                <Text style={styles.locationText}>Así los clientes cercanos te encuentran.</Text>
+                            </View>
+                            {isUpdatingLocation
+                                ? <ActivityIndicator size="small" color={Colors.accent} />
+                                : <Text style={styles.locationAction}>Activar</Text>}
+                        </PressableScale>
+                    </Animated.View>
                 )}
 
-                {/* Acciones Rápidas */}
-                <View style={styles.quickActions}>
-                    <Text style={styles.sectionTitle}>Acciones Rápidas</Text>
-                    <View style={styles.actionsGrid}>
-                        <TouchableOpacity
-                            style={[styles.actionButton, { backgroundColor: Colors.primary }]}
-                            onPress={() => navigation.navigate('Clients')}
-                        >
-                            <Ionicons name="person-add" size={22} color={Colors.surface} />
-                            <Text style={styles.actionButtonText}>Nuevo Cliente</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                            style={[styles.actionButton, { backgroundColor: Colors.success }]}
-                            onPress={() => navigation.navigate('Payments')}
-                        >
-                            <Ionicons name="card" size={22} color={Colors.surface} />
-                            <Text style={styles.actionButtonText}>Registrar Pago</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                            style={[styles.actionButton, { backgroundColor: '#FF8F00' }]}
-                            onPress={() => navigation.navigate('Measurements')}
-                        >
-                            <Ionicons name="resize" size={22} color={Colors.surface} />
-                            <Text style={styles.actionButtonText}>Medidas</Text>
-                        </TouchableOpacity>
-                    </View>
-                </View>
-
-                {/* Tarjetas de Estadísticas Reales */}
-                <View style={styles.statsGrid}>
-                    <StatCard
-                        title="Clientes Totales"
-                        value={dashboardData?.clients?.total || 0}
-                        subtitle={`${dashboardData?.clients?.newThisPeriod || 0} en este período`}
-                        icon="people"
-                        color={Colors.primary}
-                    />
-                    <StatCard
-                        title="Ingresos Período"
-                        value={`$${(dashboardData?.revenue?.periodTotal || 0).toLocaleString()}`}
-                        subtitle={periodLabels[selectedPeriod]}
-                        icon="cash"
-                        color={Colors.success}
-                    />
-                    <StatCard
-                        title="Total Transacciones"
-                        value={dashboardData?.payments?.totalCount || 0}
-                        subtitle={`${dashboardData?.payments?.paidCount || 0} pagados`}
-                        icon="receipt"
-                        color="#0288D1"
-                    />
-                    <StatCard
-                        title="Tasa de Pago"
-                        value={`${dashboardData?.payments?.paidPercent || 0}%`}
-                        subtitle={`${dashboardData?.payments?.pendingCount || 0} pendientes`}
-                        icon="checkmark-circle"
-                        color="#E65100"
-                    />
-                </View>
-
-                {/* Selector de Período */}
-                <View style={styles.periodSelector}>
-                    {['week', 'month', 'year'].map((period) => (
-                        <TouchableOpacity
-                            key={period}
-                            style={[
-                                styles.periodButton,
-                                selectedPeriod === period && styles.periodButtonActive
-                            ]}
-                            onPress={() => setSelectedPeriod(period)}
-                        >
-                            <Text style={[
-                                styles.periodButtonText,
-                                selectedPeriod === period && styles.periodButtonTextActive
-                            ]}>
-                                {period === 'week' ? '7 Días' : period === 'month' ? 'Meses' : 'Años'}
+                {/* Tarjeta resumen: ingresos del periodo y lo que falta por cobrar */}
+                <Animated.View entering={ENTER[1]} style={styles.heroCard}>
+                    <View style={styles.heroTop}>
+                        <View style={{ flex: 1 }}>
+                            <Text style={styles.heroLabel}>Ingresos, {periodLabels[selectedPeriod]}</Text>
+                            <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
+                                {money(dashboardData?.revenue?.periodTotal)}
                             </Text>
-                        </TouchableOpacity>
-                    ))}
-                </View>
+                        </View>
+                        <Image source={ILLUSTRATION} style={styles.heroArt} resizeMode="contain" accessibilityIgnoresInvertColors />
+                    </View>
 
-                {/* Gráfico de Columnas: Ingresos */}
+                    <View style={styles.periodSelector} accessibilityRole="tablist">
+                        {[['week', 'Semana'], ['month', 'Meses'], ['year', 'Años']].map(([period, label]) => {
+                            const active = selectedPeriod === period;
+                            return (
+                                <TouchableOpacity
+                                    key={period}
+                                    style={[styles.periodButton, active && styles.periodButtonActive]}
+                                    onPress={() => {
+                                        if (active) return;
+                                        haptic.selection();
+                                        setSelectedPeriod(period);
+                                    }}
+                                    accessibilityRole="tab"
+                                    accessibilityState={{ selected: active }}
+                                    accessibilityLabel={`Ver ingresos: ${label}`}
+                                >
+                                    <Text style={[styles.periodButtonText, active && styles.periodButtonTextActive]}>{label}</Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+
+                    <View style={styles.heroDivider} />
+
+                    <PressableScale
+                        style={styles.pendingRow}
+                        scaleTo={0.985}
+                        onPress={() => navigation.navigate('Payments')}
+                        accessibilityLabel={`Por cobrar: ${money(payments.pendingAmount)}, ${pendingCount} pagos pendientes. Ver pagos`}
+                    >
+                        <View style={[styles.pendingDot, pendingCount === 0 && { backgroundColor: Colors.success }]} />
+                        <Text style={styles.pendingText}>
+                            {pendingCount === 0 ? 'Todo cobrado' : 'Por cobrar '}
+                            {pendingCount > 0 && <Text style={styles.pendingAmount}>{money(payments.pendingAmount)}</Text>}
+                        </Text>
+                        <Text style={styles.pendingLink}>Ver pagos</Text>
+                        <Ionicons name="arrow-forward" size={16} color={Colors.accent} strokeWidth={2} />
+                    </PressableScale>
+                </Animated.View>
+
+                {/* Acciones rápidas */}
+                <Animated.View entering={ENTER[2]}>
+                    <Text style={styles.sectionTitle} accessibilityRole="header">Acciones rápidas</Text>
+                    <View style={styles.actionsGrid}>
+                        {quickActions.map((a) => (
+                            <PressableScale
+                                key={a.key}
+                                containerStyle={styles.actionCell}
+                                style={styles.action}
+                                onPress={() => navigation.navigate(a.route, { onGoBack: loadDashboardData })}
+                                accessibilityLabel={a.label}
+                            >
+                                <View style={[
+                                    styles.actionIcon,
+                                    a.primary && styles.actionIconPrimary,
+                                    a.ai && styles.actionIconAccent,
+                                ]}>
+                                    <Ionicons
+                                        name={a.icon}
+                                        size={20}
+                                        color={a.primary ? Colors.onPrimary : a.ai ? Colors.accent : Colors.primary}
+                                    />
+                                </View>
+                                <View style={styles.actionTitleRow}>
+                                    <Text style={styles.actionLabel} numberOfLines={1}>{a.label}</Text>
+                                    {a.ai && <Text style={styles.aiPill}>IA</Text>}
+                                </View>
+                                <Text style={styles.actionHint} numberOfLines={1}>{a.hint}</Text>
+                            </PressableScale>
+                        ))}
+                    </View>
+                </Animated.View>
+
+                {/* Clientes */}
+                <Animated.View entering={ENTER[3]}>
+                    <PressableScale
+                        style={styles.clientsRow}
+                        scaleTo={0.985}
+                        onPress={() => navigation.navigate('Clients')}
+                        accessibilityLabel={`Clientes: ${totalClients}`}
+                    >
+                        <View style={styles.clientsIcon}>
+                            <Ionicons name="people-outline" size={20} color={Colors.primary} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                            <Text style={styles.clientsTitle}>{totalClients} {totalClients === 1 ? 'cliente' : 'clientes'}</Text>
+                            <Text style={styles.clientsHint}>
+                                {newClients > 0 ? `${newClients} ${newClients === 1 ? 'nuevo' : 'nuevos'} en este periodo` : 'Sin clientes nuevos en este periodo'}
+                            </Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
+                    </PressableScale>
+                </Animated.View>
+
+                {/* Ingresos en el tiempo */}
+                <Animated.View entering={ENTER[4]}>
+                <Text style={styles.sectionTitle} accessibilityRole="header">Tus ingresos</Text>
+
                 <SimpleChart
-                    title={`Ingresos (${periodLabels[selectedPeriod]})`}
+                    title={`Ingresos, ${periodLabels[selectedPeriod]}`}
                     type="bar"
                     data={revenueChartData}
                 />
 
-                {/* Gráfico de Estado de Pagos */}
                 <SimpleChart
-                    title="Estado de Pagos (Base de Datos)"
+                    title="Pagos cobrados y pendientes"
                     type="payments"
                     paymentsInfo={dashboardData?.payments}
                 />
 
-                {/* Actividad Reciente de la Base de Datos */}
+                </Animated.View>
+
                 <RecentActivity navigation={navigation} />
             </ScrollView>
-
-            {/* Modal de Activación de Ubicación del Taller */}
-            <Modal
-                visible={locationModalVisible}
-                animationType="fade"
-                transparent={true}
-                onRequestClose={() => {
-                    setLocationModalVisible(false);
-                    setHasSkippedLocation(true);
-                }}
-            >
-                <View style={styles.promptModalOverlay}>
-                    <View style={styles.promptModalCard}>
-                        <View style={styles.promptModalIconCircle}>
-                            <Ionicons name="location" size={36} color="#3B2896" />
-                        </View>
-
-                        <Text style={styles.promptModalTitle}>Ubica tu Taller en el Mapa</Text>
-                        <Text style={styles.promptModalDesc}>
-                            Para que los clientes cercanos puedan ver tu taller de costura, solicitar citas y hacerte pedidos, necesitamos acceder a la ubicación de tu taller.
-                        </Text>
-
-                        <TouchableOpacity
-                            style={styles.promptModalPrimaryBtn}
-                            onPress={async () => {
-                                setLocationModalVisible(false);
-                                await checkWorkshopLocation(true);
-                            }}
-                            activeOpacity={0.85}
-                        >
-                            <Ionicons name="navigate" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
-                            <Text style={styles.promptModalPrimaryBtnText}>Activar Ubicación del Taller</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                            style={styles.promptModalSkipBtn}
-                            onPress={() => {
-                                setLocationModalVisible(false);
-                                setHasSkippedLocation(true);
-                            }}
-                            activeOpacity={0.7}
-                        >
-                            <Text style={styles.promptModalSkipBtnText}>Omitir por ahora (activar después en mi perfil)</Text>
-                        </TouchableOpacity>
-                    </View>
-                </View>
-            </Modal>
         </SafeAreaView>
     );
 };
@@ -378,7 +384,8 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.background,
     },
     scrollContent: {
-        padding: 16,
+        paddingHorizontal: Space.screen,
+        paddingBottom: 40,
     },
     loadingContainer: {
         flex: 1,
@@ -386,252 +393,256 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     loadingText: {
-        marginTop: 10,
-        fontSize: 15,
-        color: Colors.textSecondary,
+        ...Type.bodySm,
+        marginTop: 12,
     },
+
+    // Saludo
     header: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 20,
+        marginBottom: 24,
     },
-    greeting: {
+    greetingSmall: {
+        ...Fonts.medium,
         fontSize: 14,
         color: Colors.textSecondary,
-        fontWeight: '500',
+        marginBottom: 2,
     },
-    userName: {
-        fontSize: 22,
-        fontWeight: 'bold',
-        color: Colors.text,
-    },
-    profileIcon: {
-        width: 42,
-        height: 42,
-        borderRadius: 21,
-        backgroundColor: Colors.primary,
+    avatar: {
+        width: 48,
+        height: 48,
+        borderRadius: 24,
+        backgroundColor: Colors.accentSoft,
         justifyContent: 'center',
         alignItems: 'center',
+        marginLeft: 12,
     },
-    profileInitial: {
-        color: Colors.surface,
+    avatarInitial: {
+        ...Fonts.bold,
         fontSize: 18,
-        fontWeight: 'bold',
+        color: Colors.accent,
     },
-    quickActions: {
+
+    // Ubicación
+    locationCard: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: Colors.surfaceMuted,
+        borderRadius: Radius.tile,
+        padding: 16,
         marginBottom: 20,
     },
-    sectionTitle: {
-        fontSize: 16,
-        fontWeight: 'bold',
-        color: Colors.text,
-        marginBottom: 12,
-    },
-    actionsGrid: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-    },
-    actionButton: {
-        width: '31%',
-        paddingVertical: 12,
-        paddingHorizontal: 8,
-        borderRadius: 12,
+    locationIcon: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: Colors.accentSoft,
         alignItems: 'center',
-        elevation: 2,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 3,
+        justifyContent: 'center',
     },
-    actionButtonText: {
-        color: Colors.surface,
-        fontWeight: 'bold',
-        marginTop: 6,
-        fontSize: 11,
-        textAlign: 'center',
+    locationBody: {
+        flex: 1,
+        marginHorizontal: 12,
     },
-    statsGrid: {
+    locationTitle: {
+        ...Type.label,
+        fontSize: 14,
+    },
+    locationText: {
+        ...Type.caption,
+        fontSize: 13,
+        marginTop: 2,
+    },
+    locationAction: {
+        ...Fonts.semibold,
+        fontSize: 14,
+        color: Colors.accent,
+    },
+
+    // Tarjeta resumen
+    heroCard: {
+        backgroundColor: Colors.surface,
+        borderRadius: Radius.card,
+        padding: 20,
+        marginBottom: Space.section,
+        ...Shadow.soft,
+    },
+    heroTop: {
         flexDirection: 'row',
-        flexWrap: 'wrap',
-        justifyContent: 'space-between',
-        marginBottom: 16,
+        alignItems: 'center',
+    },
+    heroLabel: {
+        ...Fonts.medium,
+        fontSize: 13,
+        color: Colors.textSecondary,
+    },
+    heroValue: {
+        ...Fonts.extrabold,
+        fontSize: 32,
+        letterSpacing: -1,
+        color: Colors.primary,
+        marginTop: 4,
+        fontVariant: ['tabular-nums'],
+    },
+    heroArt: {
+        width: 92,
+        height: 84,
+        marginLeft: 8,
     },
     periodSelector: {
         flexDirection: 'row',
-        backgroundColor: Colors.surface,
-        borderRadius: 12,
+        alignSelf: 'flex-start',
+        backgroundColor: Colors.surfaceMuted,
+        borderRadius: Radius.pill,
         padding: 4,
-        marginBottom: 20,
-        elevation: 1,
-        borderWidth: 1,
-        borderColor: '#EFEFEF',
+        marginTop: 16,
     },
     periodButton: {
-        flex: 1,
-        paddingVertical: 8,
-        borderRadius: 8,
+        minHeight: 36,
+        paddingHorizontal: 16,
+        justifyContent: 'center',
+        borderRadius: Radius.pill,
         alignItems: 'center',
     },
     periodButtonActive: {
         backgroundColor: Colors.primary,
     },
     periodButtonText: {
+        ...Fonts.medium,
         fontSize: 13,
         color: Colors.textSecondary,
-        fontWeight: '600',
     },
     periodButtonTextActive: {
-        color: Colors.surface,
-        fontWeight: 'bold',
+        ...Fonts.semibold,
+        color: Colors.onPrimary,
     },
-    locationRequirementCard: {
+    heroDivider: {
+        height: 1,
+        backgroundColor: Colors.hairline,
+        marginTop: 18,
+    },
+    pendingRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#FEF2F2',
-        borderWidth: 1.5,
-        borderColor: '#FECACA',
-        borderRadius: 16,
-        padding: 14,
-        marginBottom: 18,
-        elevation: 2,
-        shadowColor: '#DC2626',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 4,
+        paddingTop: 14,
+        minHeight: 44,
     },
-    locationAlertIconWrap: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: '#FEE2E2',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    locationAlertTitle: {
-        fontSize: 14,
-        fontWeight: 'bold',
-        color: '#991B1B',
-        marginBottom: 2,
-    },
-    locationAlertSubtitle: {
-        fontSize: 12,
-        color: '#B91C1C',
-        lineHeight: 16,
-        marginBottom: 8,
-    },
-    locationActionPill: {
-        backgroundColor: '#DC2626',
-        alignSelf: 'flex-start',
-        paddingVertical: 5,
-        paddingHorizontal: 10,
-        borderRadius: 10,
-    },
-    locationActionPillText: {
-        color: '#FFFFFF',
-        fontSize: 11,
-        fontWeight: 'bold',
-    },
-    locationActivePill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#ECFDF5',
-        borderWidth: 1,
-        borderColor: '#A7F3D0',
-        paddingVertical: 8,
-        paddingHorizontal: 12,
-        borderRadius: 12,
-        marginBottom: 16,
-    },
-    activeDot: {
+    pendingDot: {
         width: 8,
         height: 8,
         borderRadius: 4,
-        backgroundColor: '#10B981',
+        backgroundColor: Colors.accent,
         marginRight: 8,
     },
-    locationActiveText: {
-        fontSize: 11.5,
-        fontWeight: '600',
-        color: '#065F46',
+    pendingText: {
+        ...Fonts.medium,
         flex: 1,
-    },
-    promptModalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.6)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 24,
-    },
-    promptModalCard: {
-        backgroundColor: '#FFFFFF',
-        borderRadius: 24,
-        padding: 24,
-        width: '100%',
-        maxWidth: 380,
-        alignItems: 'center',
-        elevation: 10,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 0.25,
-        shadowRadius: 16,
-    },
-    promptModalIconCircle: {
-        width: 72,
-        height: 72,
-        borderRadius: 36,
-        backgroundColor: '#EEF2FF',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 16,
-        borderWidth: 2,
-        borderColor: '#C7D2FE',
-    },
-    promptModalTitle: {
-        fontSize: 20,
-        fontWeight: 'bold',
-        color: '#1E293B',
-        marginBottom: 10,
-        textAlign: 'center',
-    },
-    promptModalDesc: {
         fontSize: 14,
-        color: '#64748B',
-        lineHeight: 20,
-        textAlign: 'center',
+        color: Colors.textSecondary,
+    },
+    pendingAmount: {
+        ...Fonts.bold,
+        color: Colors.text,
+    },
+    pendingLink: {
+        ...Fonts.semibold,
+        fontSize: 14,
+        color: Colors.accent,
+        marginRight: 4,
+    },
+
+    // Secciones
+    sectionTitle: {
+        ...Type.section,
+        marginBottom: 14,
+    },
+
+    // Acciones rápidas
+    actionsGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        rowGap: 12,
         marginBottom: 24,
     },
-    promptModalPrimaryBtn: {
+    actionCell: {
+        width: '48%',
+    },
+    action: {
+        backgroundColor: Colors.surfaceMuted,
+        borderRadius: Radius.tile,
+        padding: 16,
+        minHeight: 132,
+    },
+    actionIcon: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: Colors.primarySoft,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: 14,
+    },
+    actionIconPrimary: {
+        backgroundColor: Colors.primary,
+    },
+    actionIconAccent: {
+        backgroundColor: Colors.accentSoft,
+    },
+    actionTitleRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: '#3B2896',
-        paddingVertical: 14,
-        paddingHorizontal: 20,
-        borderRadius: 14,
-        width: '100%',
-        marginBottom: 12,
-        elevation: 3,
-        shadowColor: '#3B2896',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.25,
-        shadowRadius: 6,
     },
-    promptModalPrimaryBtnText: {
-        color: '#FFFFFF',
+    actionLabel: {
+        ...Fonts.semibold,
+        flexShrink: 1,
         fontSize: 15,
-        fontWeight: 'bold',
+        color: Colors.primary,
     },
-    promptModalSkipBtn: {
-        paddingVertical: 10,
-        paddingHorizontal: 16,
+    aiPill: {
+        ...Fonts.bold,
+        fontSize: 10,
+        color: Colors.onPrimary,
+        backgroundColor: Colors.accent,
+        borderRadius: Radius.pill,
+        overflow: 'hidden',
+        paddingHorizontal: 6,
+        paddingVertical: 1,
+        marginLeft: 6,
     },
-    promptModalSkipBtnText: {
-        color: '#64748B',
+    actionHint: {
+        ...Type.caption,
+        marginTop: 3,
+    },
+
+    // Clientes
+    clientsRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: Colors.surface,
+        borderRadius: Radius.tile,
+        padding: 16,
+        marginBottom: Space.section,
+        ...Shadow.soft,
+    },
+    clientsIcon: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: Colors.primarySoft,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: 14,
+    },
+    clientsTitle: {
+        ...Type.title,
+        color: Colors.primary,
+    },
+    clientsHint: {
+        ...Type.caption,
         fontSize: 13,
-        fontWeight: '600',
-        textAlign: 'center',
-        textDecorationLine: 'underline',
+        marginTop: 2,
     },
 });
 

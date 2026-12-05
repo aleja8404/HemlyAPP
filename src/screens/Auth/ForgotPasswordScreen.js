@@ -1,64 +1,165 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     View,
     Text,
     StyleSheet,
     TextInput,
-    TouchableOpacity,
-    Alert,
+    Pressable,
     KeyboardAvoidingView,
     Platform,
     ScrollView,
     ActivityIndicator,
+    Image,
 } from 'react-native';
-import { Colors } from '../../constants/Colors';
-import { useAuth } from '../../context/AuthContext';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Alert } from '../../utils/Alert';
+import { Colors } from '../../constants/Colors';
+import { Fonts, Radius, Shadow, Space } from '../../constants/Theme';
+import { useAuth } from '../../context/AuthContext';
+import Icon from '../../components/Icon';
+import PressableScale from '../../components/PressableScale';
+import { MIN_PASSWORD_LENGTH } from '../../utils/authErrors';
+
+// Recuperar contraseña con el diseño de Stitch ("Recuperar contraseña - Hemly (Móvil)").
+// Paso 1: correo. Paso 2: código de 6 dígitos + nueva contraseña en una sola pantalla.
+
+const CODE_LENGTH = 6;
+const RESEND_SECONDS = 45;
+const PLACEHOLDER = '#94A3B8';
+
+// "laura@gmail.com" -> "l•••@gmail.com"
+const maskEmail = (email = '') => {
+    const [user, domain] = email.split('@');
+    if (!domain) return email;
+    return `${user.slice(0, 1)}•••@${domain}`;
+};
+
+const formatTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+const PasswordField = ({ label, value, onChangeText, placeholder, editable = true }) => {
+    const [visible, setVisible] = useState(false);
+    const [focused, setFocused] = useState(false);
+    return (
+        <View>
+            <Text style={styles.label}>{label}</Text>
+            <View style={[styles.field, focused && styles.fieldFocused]}>
+                <Icon name="lock-closed" size={16} color={PLACEHOLDER} />
+                <TextInput
+                    style={styles.fieldInput}
+                    value={value}
+                    onChangeText={onChangeText}
+                    placeholder={placeholder}
+                    placeholderTextColor={PLACEHOLDER}
+                    secureTextEntry={!visible}
+                    autoCapitalize="none"
+                    autoComplete="new-password"
+                    textContentType="newPassword"
+                    editable={editable}
+                    onFocus={() => setFocused(true)}
+                    onBlur={() => setFocused(false)}
+                    accessibilityLabel={label}
+                />
+                <Pressable
+                    onPress={() => setVisible((v) => !v)}
+                    hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                >
+                    <Icon name={visible ? 'eye-off' : 'eye'} size={16} color={PLACEHOLDER} />
+                </Pressable>
+            </View>
+        </View>
+    );
+};
+
+const CodeBoxes = ({ value, onChange, editable }) => {
+    const inputRef = useRef(null);
+    const [focused, setFocused] = useState(false);
+    const active = Math.min(value.length, CODE_LENGTH - 1);
+
+    return (
+        <Pressable
+            style={styles.codeRow}
+            onPress={() => inputRef.current?.focus()}
+            accessible={false}
+        >
+            {Array.from({ length: CODE_LENGTH }).map((_, i) => {
+                const isActive = editable && focused && i === active;
+                return (
+                    <View key={i} style={[styles.codeBox, isActive && styles.codeBoxActive]}>
+                        {value[i] ? (
+                            <Text style={styles.codeDigit}>{value[i]}</Text>
+                        ) : isActive ? (
+                            <View style={styles.caret} />
+                        ) : null}
+                    </View>
+                );
+            })}
+            <TextInput
+                ref={inputRef}
+                value={value}
+                onChangeText={(t) => onChange(t.replace(/\D/g, '').slice(0, CODE_LENGTH))}
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                autoComplete="one-time-code"
+                maxLength={CODE_LENGTH}
+                editable={editable}
+                autoFocus
+                caretHidden
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                style={styles.codeHiddenInput}
+                accessibilityLabel="Código de 6 dígitos"
+            />
+        </Pressable>
+    );
+};
 
 const ForgotPasswordScreen = ({ navigation, route }) => {
     const { initialEmail = '' } = route?.params || {};
-    const { sendRecoveryCode, verifyRecoveryCode, updateAccountPassword } = useAuth();
+    const { sendRecoveryCode, verifyRecoveryCode, updateAccountPassword, cancelRecovery } = useAuth();
 
-    // 1: Solicitar código, 2: Ingresar código de 6 dígitos, 3: Crear nueva contraseña
+    // Si la persona sale sin terminar, se cierra la sesión temporal que abrió el código.
+    useEffect(() => () => {
+        cancelRecovery();
+    }, []);
+
     const [step, setStep] = useState(1);
-
-    const [input, setInput] = useState(initialEmail);
-    const [recoveryData, setRecoveryData] = useState({
-        destination: '',
-        method: 'email',
-        email: '',
-    });
+    const [email, setEmail] = useState(initialEmail);
+    const [emailFocused, setEmailFocused] = useState(false);
+    const [recovery, setRecovery] = useState({ destination: '', method: 'email', email: '' });
 
     const [code, setCode] = useState('');
+    const [verified, setVerified] = useState(false);
     const [newPassword, setNewPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
 
     const [loading, setLoading] = useState(false);
+    const [resendIn, setResendIn] = useState(0);
 
-    // ========================================================
-    // PASO 1: Enviar Código
-    // ========================================================
+    useEffect(() => {
+        if (resendIn <= 0) return undefined;
+        const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
+        return () => clearTimeout(t);
+    }, [resendIn]);
+
+    const longEnough = newPassword.length >= MIN_PASSWORD_LENGTH;
+
+    // ---------- Paso 1: enviar código ----------
     const handleSendCode = async () => {
-        if (!input.trim()) {
-            Alert.alert('Campo Requerido', 'Por favor ingresa tu correo electrónico o número de celular registrado.');
+        const value = (step === 1 ? email : recovery.email || email).trim();
+        if (!value) {
+            Alert.alert('Falta tu correo', 'Escribe el correo con el que te registraste.');
             return;
         }
-
         setLoading(true);
         try {
-            const res = await sendRecoveryCode({ input: input.trim() });
-            if (res && res.success) {
-                setRecoveryData({
-                    destination: res.destination,
-                    method: res.method,
-                    email: res.email,
-                });
+            const res = await sendRecoveryCode({ input: value });
+            if (res?.success) {
+                setRecovery({ destination: res.destination, method: res.method, email: res.email });
+                setCode('');
+                setResendIn(RESEND_SECONDS);
                 setStep(2);
-                Alert.alert(
-                    'Código Enviado',
-                    res.message || 'Se ha enviado el código de 6 dígitos a tus datos registrados.'
-                );
             } else {
                 Alert.alert('Aviso', res?.error || 'No se pudo enviar el código de verificación.');
             }
@@ -70,291 +171,211 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
         }
     };
 
-    // ========================================================
-    // PASO 2: Verificar Código de 6 Dígitos
-    // ========================================================
-    const handleVerifyCode = async () => {
-        if (!code.trim() || code.trim().length < 6) {
-            Alert.alert('Código Incompleto', 'Por favor ingresa el código de 6 dígitos enviado.');
+    // ---------- Paso 2: verificar código y guardar contraseña ----------
+    const handleChangePassword = async () => {
+        if (!verified && code.length < CODE_LENGTH) {
+            Alert.alert('Código incompleto', 'Escribe el código de 6 dígitos que te enviamos.');
             return;
         }
-
-        setLoading(true);
-        try {
-            const res = await verifyRecoveryCode({
-                destination: recoveryData.destination,
-                token: code.trim(),
-                method: recoveryData.method,
-            });
-
-            if (res && res.success) {
-                setStep(3);
-                Alert.alert(
-                    'Código Verificado',
-                    'El código es correcto. Ahora puedes establecer tu nueva contraseña.'
-                );
-            } else {
-                Alert.alert('Código Incorrecto', res?.error || 'El código ingresado no es válido o ha expirado.');
-            }
-        } catch (error) {
-            console.error('Error verificando código:', error);
-            Alert.alert('Error', 'No se pudo verificar el código ingresado.');
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    // ========================================================
-    // PASO 3: Guardar Nueva Contraseña
-    // ========================================================
-    const handleSaveNewPassword = async () => {
-        if (!newPassword || newPassword.length < 6) {
-            Alert.alert('Contraseña Corta', 'La nueva contraseña debe tener al menos 6 caracteres.');
+        if (!longEnough) {
+            Alert.alert('Contraseña corta', `La nueva contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
             return;
         }
-
         if (newPassword !== confirmPassword) {
-            Alert.alert('Contraseñas no coinciden', 'Por favor asegúrate de que las contraseñas sean idénticas.');
+            Alert.alert('Las contraseñas no coinciden', 'Escribe la misma contraseña en los dos campos.');
             return;
         }
 
         setLoading(true);
         try {
+            if (!verified) {
+                const res = await verifyRecoveryCode({
+                    destination: recovery.destination,
+                    token: code,
+                    method: recovery.method,
+                });
+                if (!res?.success) {
+                    Alert.alert('Código incorrecto', res?.error || 'El código no es válido o ya expiró.');
+                    return;
+                }
+                setVerified(true);
+            }
+
             const res = await updateAccountPassword({ newPassword });
-            if (res && res.success) {
+            if (res?.success) {
                 Alert.alert(
-                    '¡Contraseña Actualizada!',
-                    'Tu contraseña ha sido cambiada exitosamente. Ya puedes iniciar sesión con tu nueva contraseña.',
-                    [
-                        {
-                            text: 'Ir a Iniciar Sesión',
-                            onPress: () => navigation.navigate('Login'),
-                        },
-                    ]
+                    'Contraseña actualizada',
+                    'Por seguridad cerramos tu sesión en todos tus dispositivos. Inicia sesión con tu contraseña nueva.',
+                    [{ text: 'Ir a iniciar sesión', onPress: () => navigation.navigate('Login') }]
                 );
             } else {
-                Alert.alert('Error al Actualizar', res?.error || 'No se pudo guardar la nueva contraseña.');
+                Alert.alert('No se pudo guardar', res?.error || 'No se pudo guardar la nueva contraseña.');
             }
         } catch (error) {
-            console.error('Error guardando nueva contraseña:', error);
+            console.error('Error cambiando contraseña:', error);
             Alert.alert('Error', 'Ocurrió un problema al actualizar la contraseña.');
         } finally {
             setLoading(false);
         }
     };
 
+    const goBack = () => {
+        if (step === 2) {
+            // Si el código ya se usó, para volver a intentarlo hay que pedir otro.
+            if (verified) cancelRecovery();
+            setVerified(false);
+            setCode('');
+            setStep(1);
+        } else if (navigation.canGoBack()) {
+            navigation.goBack();
+        } else {
+            navigation.navigate('Login');
+        }
+    };
+
     return (
-        <SafeAreaView style={styles.container}>
+        <SafeAreaView style={styles.safe}>
             <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-                style={{ flex: 1 }}
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                style={styles.flex}
             >
-                <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-                    {/* Botón de Regreso */}
-                    <TouchableOpacity
-                        onPress={() => {
-                            if (step === 3) {
-                                setStep(2);
-                            } else if (step === 2) {
-                                setStep(1);
-                            } else if (navigation.canGoBack()) {
-                                navigation.goBack();
-                            } else {
-                                navigation.navigate('Login');
-                            }
-                        }}
-                        style={styles.backButton}
-                    >
-                        <Ionicons name="arrow-back" size={24} color={Colors.text} />
-                    </TouchableOpacity>
+                <ScrollView
+                    contentContainerStyle={styles.scroll}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                >
+                    <View>
+                        {/* Barra superior */}
+                        <View style={styles.topBar}>
+                            <PressableScale
+                                onPress={goBack}
+                                accessibilityLabel="Volver"
+                                style={styles.backBtn}
+                            >
+                                <Icon name="arrow-back" size={20} color={Colors.primary} />
+                            </PressableScale>
+                            <Text style={styles.stepText}>PASO {step} DE 2</Text>
+                        </View>
 
-                    {/* Indicador de Pasos 1, 2, 3 */}
-                    <View style={styles.stepIndicatorRow}>
-                        <View style={[styles.stepDot, step >= 1 && styles.stepDotActive]}>
-                            <Text style={[styles.stepDotText, step >= 1 && styles.stepDotTextActive]}>1</Text>
-                        </View>
-                        <View style={[styles.stepLine, step >= 2 && styles.stepLineActive]} />
-                        <View style={[styles.stepDot, step >= 2 && styles.stepDotActive]}>
-                            <Text style={[styles.stepDotText, step >= 2 && styles.stepDotTextActive]}>2</Text>
-                        </View>
-                        <View style={[styles.stepLine, step >= 3 && styles.stepLineActive]} />
-                        <View style={[styles.stepDot, step >= 3 && styles.stepDotActive]}>
-                            <Text style={[styles.stepDotText, step >= 3 && styles.stepDotTextActive]}>3</Text>
-                        </View>
-                    </View>
-
-                    {/* Encabezado */}
-                    <View style={styles.header}>
-                        <View style={styles.iconCircle}>
-                            <Ionicons
-                                name={
-                                    step === 1
-                                        ? 'key-outline'
-                                        : step === 2
-                                        ? 'chatbubble-ellipses-outline'
-                                        : 'shield-checkmark-outline'
-                                }
-                                size={32}
-                                color="#3B2896"
+                        {/* Ilustración */}
+                        <View style={styles.illustrationWrap}>
+                            <Image
+                                source={require('../../../assets/illustrations/sobre-candado.png')}
+                                style={styles.illustration}
+                                resizeMode="contain"
+                                accessible={false}
                             />
                         </View>
-                        <Text style={styles.title}>
-                            {step === 1 && 'Recuperar Contraseña'}
-                            {step === 2 && 'Ingresar Código de 6 Dígitos'}
-                            {step === 3 && 'Crear Nueva Contraseña'}
-                        </Text>
-                        <Text style={styles.subtitle}>
-                            {step === 1 && 'Ingresa tu correo electrónico registrado para enviarte el código de verificación de 6 dígitos.'}
-                            {step === 2 && `Ingresa a continuación el código de 6 dígitos enviado a tu correo ${recoveryData.destination}.`}
-                            {step === 3 && 'Define tu nueva contraseña segura para ingresar a Hemly.'}
-                        </Text>
+
+                        {step === 1 ? (
+                            <>
+                                <View style={styles.header}>
+                                    <Text style={styles.title} accessibilityRole="header">
+                                        Recupera tu contraseña
+                                    </Text>
+                                    <Text style={styles.subtitle}>
+                                        Escribe el correo con el que te registraste y te enviaremos un código de 6 dígitos.
+                                    </Text>
+                                </View>
+
+                                <Text style={styles.label}>Correo electrónico</Text>
+                                <View style={[styles.field, emailFocused && styles.fieldFocused]}>
+                                    <Icon name="mail" size={16} color={PLACEHOLDER} />
+                                    <TextInput
+                                        style={styles.fieldInput}
+                                        value={email}
+                                        onChangeText={setEmail}
+                                        placeholder="tucorreo@ejemplo.com"
+                                        placeholderTextColor={PLACEHOLDER}
+                                        autoCapitalize="none"
+                                        autoComplete="email"
+                                        keyboardType="email-address"
+                                        textContentType="emailAddress"
+                                        returnKeyType="send"
+                                        onSubmitEditing={handleSendCode}
+                                        onFocus={() => setEmailFocused(true)}
+                                        onBlur={() => setEmailFocused(false)}
+                                        accessibilityLabel="Correo electrónico"
+                                    />
+                                </View>
+                            </>
+                        ) : (
+                            <>
+                                <View style={styles.header}>
+                                    <Text style={styles.title} accessibilityRole="header">
+                                        Revisa tu correo
+                                    </Text>
+                                    <Text style={styles.subtitle}>
+                                        Enviamos un código de 6 dígitos a{' '}
+                                        <Text style={styles.subtitleStrong}>{maskEmail(recovery.destination)}</Text>
+                                    </Text>
+                                </View>
+
+                                <CodeBoxes value={code} onChange={setCode} editable={!verified && !loading} />
+
+                                <View style={styles.resendRow}>
+                                    {verified ? (
+                                        <Text style={styles.resendText}>Código verificado</Text>
+                                    ) : resendIn > 0 ? (
+                                        <Text style={styles.resendText}>
+                                            Reenviar código en <Text style={styles.resendStrong}>{formatTime(resendIn)}</Text>
+                                        </Text>
+                                    ) : (
+                                        <Pressable onPress={handleSendCode} disabled={loading} hitSlop={10} accessibilityRole="button">
+                                            <Text style={styles.resendLink}>Reenviar código</Text>
+                                        </Pressable>
+                                    )}
+                                </View>
+
+                                <View style={styles.form}>
+                                    <PasswordField
+                                        label="Nueva contraseña"
+                                        value={newPassword}
+                                        onChangeText={setNewPassword}
+                                        placeholder="Escribe tu nueva contraseña"
+                                    />
+                                    <PasswordField
+                                        label="Repite tu nueva contraseña"
+                                        value={confirmPassword}
+                                        onChangeText={setConfirmPassword}
+                                        placeholder="Confirma tu contraseña"
+                                    />
+                                    <View style={styles.rule}>
+                                        <Icon
+                                            name={longEnough ? 'checkmark-circle' : 'information-circle'}
+                                            size={16}
+                                            color={longEnough ? Colors.success : Colors.textMuted}
+                                        />
+                                        <Text style={[styles.ruleText, longEnough && styles.ruleTextOk]}>
+                                            Mínimo {MIN_PASSWORD_LENGTH} caracteres
+                                        </Text>
+                                    </View>
+                                </View>
+                            </>
+                        )}
                     </View>
 
-                    {/* PASO 1: Solicitar Código */}
-                    {step === 1 && (
-                        <View style={styles.form}>
-                            <Text style={styles.fieldLabel}>Correo Electrónico Registrado</Text>
-                            <View style={styles.inputContainer}>
-                                <Ionicons name="mail-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                <TextInput
-                                    style={styles.input}
-                                    placeholder="ejemplo@correo.com"
-                                    placeholderTextColor={Colors.textSecondary}
-                                    value={input}
-                                    onChangeText={setInput}
-                                    autoCapitalize="none"
-                                    keyboardType="email-address"
-                                />
-                                <TouchableOpacity
-                                    style={styles.atButton}
-                                    onPress={() => setInput((prev) => prev + '@')}
-                                    activeOpacity={0.7}
-                                >
-                                    <Text style={styles.atButtonText}>@</Text>
-                                </TouchableOpacity>
-                            </View>
-
-                            <View style={styles.quickChipsRow}>
-                                <TouchableOpacity
-                                    style={styles.quickChip}
-                                    onPress={() => setInput((prev) => (prev.includes('@') ? prev : prev + '@gmail.com'))}
-                                >
-                                    <Text style={styles.quickChipText}>+ @gmail.com</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                    style={styles.quickChip}
-                                    onPress={() => setInput((prev) => (prev.includes('@') ? prev : prev + '@hotmail.com'))}
-                                >
-                                    <Text style={styles.quickChipText}>+ @hotmail.com</Text>
-                                </TouchableOpacity>
-                            </View>
-
-                            <TouchableOpacity
-                                style={[styles.actionButton, loading && styles.buttonDisabled]}
-                                onPress={handleSendCode}
-                                disabled={loading}
-                                activeOpacity={0.85}
-                            >
-                                {loading ? (
-                                    <ActivityIndicator size="small" color="#FFFFFF" />
-                                ) : (
-                                    <>
-                                        <Text style={styles.actionButtonText}>Enviar Código al Correo</Text>
-                                        <Ionicons name="paper-plane-outline" size={18} color="#FFFFFF" style={{ marginLeft: 8 }} />
-                                    </>
-                                )}
-                            </TouchableOpacity>
-                        </View>
-                    )}
-
-                    {/* PASO 2: Ingresar Código */}
-                    {step === 2 && (
-                        <View style={styles.form}>
-                            <Text style={styles.fieldLabel}>Código de Verificación (6 dígitos)</Text>
-                            <View style={styles.inputContainer}>
-                                <Ionicons name="key-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                <TextInput
-                                    style={[styles.input, styles.codeInput]}
-                                    placeholder="1 2 3 4 5 6"
-                                    placeholderTextColor={Colors.textSecondary}
-                                    value={code}
-                                    onChangeText={setCode}
-                                    keyboardType="number-pad"
-                                    maxLength={6}
-                                />
-                            </View>
-
-                            <TouchableOpacity
-                                style={[styles.actionButton, loading && styles.buttonDisabled]}
-                                onPress={handleVerifyCode}
-                                disabled={loading}
-                                activeOpacity={0.85}
-                            >
-                                {loading ? (
-                                    <ActivityIndicator size="small" color="#FFFFFF" />
-                                ) : (
-                                    <Text style={styles.actionButtonText}>Verificar Código</Text>
-                                )}
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={styles.resendBtn}
-                                onPress={handleSendCode}
-                                disabled={loading}
-                            >
-                                <Text style={styles.resendText}>¿No recibiste el código? Reenviar</Text>
-                            </TouchableOpacity>
-                        </View>
-                    )}
-
-                    {/* PASO 3: Crear Nueva Contraseña */}
-                    {step === 3 && (
-                        <View style={styles.form}>
-                            <View style={styles.verifiedBadge}>
-                                <Ionicons name="checkmark-circle" size={20} color="#10B981" />
-                                <Text style={styles.verifiedBadgeText}>Código verificado correctamente</Text>
-                            </View>
-
-                            <Text style={styles.fieldLabel}>Nueva Contraseña</Text>
-                            <View style={styles.inputContainer}>
-                                <Ionicons name="lock-closed-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                <TextInput
-                                    style={styles.input}
-                                    placeholder="Mínimo 6 caracteres"
-                                    placeholderTextColor={Colors.textSecondary}
-                                    value={newPassword}
-                                    onChangeText={setNewPassword}
-                                    secureTextEntry
-                                />
-                            </View>
-
-                            <Text style={styles.fieldLabel}>Confirmar Nueva Contraseña</Text>
-                            <View style={styles.inputContainer}>
-                                <Ionicons name="checkmark-circle-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                                <TextInput
-                                    style={styles.input}
-                                    placeholder="Repite tu nueva contraseña"
-                                    placeholderTextColor={Colors.textSecondary}
-                                    value={confirmPassword}
-                                    onChangeText={setConfirmPassword}
-                                    secureTextEntry
-                                />
-                            </View>
-
-                            <TouchableOpacity
-                                style={[styles.actionButton, loading && styles.buttonDisabled]}
-                                onPress={handleSaveNewPassword}
-                                disabled={loading}
-                                activeOpacity={0.85}
-                            >
-                                {loading ? (
-                                    <ActivityIndicator size="small" color="#FFFFFF" />
-                                ) : (
-                                    <Text style={styles.actionButtonText}>Guardar Nueva Contraseña</Text>
-                                )}
-                            </TouchableOpacity>
-                        </View>
-                    )}
+                    {/* Acción principal */}
+                    <View style={styles.bottom}>
+                        <PressableScale
+                            haptic="light"
+                            onPress={step === 1 ? handleSendCode : handleChangePassword}
+                            disabled={loading}
+                            containerStyle={styles.ctaContainer}
+                            style={[styles.cta, loading && styles.ctaDisabled]}
+                        >
+                            {loading ? (
+                                <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                                <>
+                                    <Text style={styles.ctaText}>
+                                        {step === 1 ? 'Enviar código' : 'Cambiar contraseña'}
+                                    </Text>
+                                    <Icon name="arrow-forward" size={16} color="#FFFFFF" />
+                                </>
+                            )}
+                        </PressableScale>
+                    </View>
                 </ScrollView>
             </KeyboardAvoidingView>
         </SafeAreaView>
@@ -362,208 +383,140 @@ const ForgotPasswordScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: '#FFFFFF',
-    },
-    scrollContent: {
-        paddingHorizontal: 24,
-        paddingTop: 8,
-        paddingBottom: 24,
+    safe: { flex: 1, backgroundColor: Colors.surface },
+    flex: { flex: 1 },
+    scroll: {
         flexGrow: 1,
-        justifyContent: 'flex-start',
+        justifyContent: 'space-between',
+        paddingHorizontal: Space.screen,
+        paddingTop: 20,
+        paddingBottom: 32,
+        width: '100%',
+        maxWidth: 480,
+        alignSelf: 'center',
     },
-    backButton: {
-        alignSelf: 'flex-start',
-        paddingVertical: 6,
-        paddingRight: 16,
-        marginBottom: 12,
-        marginTop: 2,
-    },
-    stepIndicatorRow: {
+
+    topBar: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: 20,
+        justifyContent: 'space-between',
+        marginBottom: 8,
     },
-    stepDot: {
-        width: 30,
-        height: 30,
-        borderRadius: 15,
-        backgroundColor: '#E2E8F0',
-        justifyContent: 'center',
+    backBtn: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: Colors.surfaceMuted,
         alignItems: 'center',
-    },
-    stepDotActive: {
-        backgroundColor: '#3B2896',
-    },
-    stepDotText: {
-        fontSize: 13,
-        fontWeight: 'bold',
-        color: '#64748B',
-    },
-    stepDotTextActive: {
-        color: '#FFFFFF',
-    },
-    stepLine: {
-        width: 40,
-        height: 3,
-        backgroundColor: '#E2E8F0',
-        marginHorizontal: 6,
-    },
-    stepLineActive: {
-        backgroundColor: '#3B2896',
-    },
-    header: {
-        marginBottom: 24,
-        alignItems: 'center',
-    },
-    iconCircle: {
-        width: 64,
-        height: 64,
-        borderRadius: 32,
-        backgroundColor: '#EEF2FF',
         justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 14,
     },
+    stepText: {
+        ...Fonts.semibold,
+        fontSize: 12,
+        letterSpacing: 1.2,
+        color: PLACEHOLDER,
+    },
+
+    illustrationWrap: { alignItems: 'center', marginVertical: 12 },
+    illustration: { width: 144, height: 144 },
+
+    header: { alignItems: 'center', marginBottom: 24 },
     title: {
-        fontSize: 22,
-        fontWeight: 'bold',
-        color: Colors.text,
-        marginBottom: 6,
+        ...Fonts.extrabold,
+        fontSize: 28,
+        lineHeight: 34,
+        letterSpacing: -0.7,
+        color: Colors.primary,
         textAlign: 'center',
+        marginBottom: 8,
     },
     subtitle: {
+        ...Fonts.regular,
         fontSize: 14,
+        lineHeight: 22,
         color: Colors.textSecondary,
         textAlign: 'center',
-        lineHeight: 20,
-        paddingHorizontal: 12,
+        paddingHorizontal: 8,
     },
-    form: {
+    subtitleStrong: { ...Fonts.medium, color: Colors.primary },
+
+    codeRow: {
+        flexDirection: 'row',
+        gap: 8,
         width: '100%',
+        maxWidth: 340,
+        alignSelf: 'center',
     },
-    fieldLabel: {
-        fontSize: 13,
-        fontWeight: '600',
+    codeBox: {
+        flex: 1,
+        height: 56,
+        borderRadius: Radius.input,
+        backgroundColor: Colors.surfaceMuted,
+        borderWidth: 2,
+        borderColor: 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    codeBoxActive: { borderColor: Colors.primary },
+    codeDigit: { ...Fonts.bold, fontSize: 20, color: Colors.primary },
+    caret: { width: 2, height: 24, backgroundColor: Colors.primary },
+    codeHiddenInput: {
+        ...StyleSheet.absoluteFillObject,
+        opacity: 0,
+        color: 'transparent',
+    },
+
+    resendRow: { alignItems: 'center', marginTop: 12, marginBottom: 20 },
+    resendText: { ...Fonts.medium, fontSize: 12, color: Colors.textSecondary },
+    resendStrong: { ...Fonts.semibold, color: Colors.text },
+    resendLink: { ...Fonts.semibold, fontSize: 13, color: Colors.accent },
+
+    form: { gap: 14 },
+    label: {
+        ...Fonts.semibold,
+        fontSize: 12,
         color: Colors.text,
         marginBottom: 6,
-        marginLeft: 2,
+        marginLeft: 4,
     },
-    inputContainer: {
+    field: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: Colors.surface,
-        borderRadius: 14,
+        gap: 12,
         paddingHorizontal: 16,
-        paddingVertical: 14,
-        marginBottom: 16,
+        height: 52,
+        borderRadius: 16,
+        backgroundColor: Colors.surfaceMuted,
         borderWidth: 1,
-        borderColor: '#E8E8E8',
-        elevation: 1,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.03,
-        shadowRadius: 2,
+        borderColor: 'transparent',
     },
-    inputIcon: {
-        marginRight: 10,
-    },
-    input: {
+    fieldFocused: { borderColor: Colors.primary, backgroundColor: Colors.surface },
+    fieldInput: {
+        ...Fonts.medium,
         flex: 1,
-        fontSize: 15,
-        color: Colors.text,
-    },
-    atButton: {
-        backgroundColor: '#EEF2FF',
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 8,
-        justifyContent: 'center',
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: '#C7D2FE',
-        marginLeft: 6,
-    },
-    atButtonText: {
-        fontSize: 16,
-        fontWeight: 'bold',
-        color: '#3B2896',
-    },
-    quickChipsRow: {
-        flexDirection: 'row',
-        gap: 8,
-        marginBottom: 16,
-        marginTop: -6,
-    },
-    quickChip: {
-        backgroundColor: '#F1F5F9',
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: '#E2E8F0',
-    },
-    quickChipText: {
-        fontSize: 12,
-        fontWeight: '600',
-        color: '#475569',
-    },
-    codeInput: {
-        letterSpacing: 6,
-        fontSize: 18,
-        fontWeight: 'bold',
-    },
-    verifiedBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#ECFDF5',
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        borderRadius: 12,
-        marginBottom: 16,
-        borderWidth: 1,
-        borderColor: '#A7F3D0',
-        gap: 8,
-    },
-    verifiedBadgeText: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: '#065F46',
-    },
-    actionButton: {
-        flexDirection: 'row',
-        backgroundColor: '#3B2896',
-        borderRadius: 14,
-        paddingVertical: 16,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: 8,
-        marginBottom: 16,
-        elevation: 2,
-        shadowColor: '#3B2896',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.25,
-        shadowRadius: 4,
-    },
-    actionButtonText: {
-        color: '#FFFFFF',
-        fontSize: 16,
-        fontWeight: 'bold',
-    },
-    buttonDisabled: {
-        opacity: 0.7,
-    },
-    resendBtn: {
-        paddingVertical: 8,
-        alignItems: 'center',
-    },
-    resendText: {
-        color: '#3B2896',
+        height: '100%',
         fontSize: 14,
-        fontWeight: '600',
+        color: Colors.primary,
+        ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : null),
     },
+    rule: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 4 },
+    ruleText: { ...Fonts.medium, fontSize: 12, color: Colors.textMuted },
+    ruleTextOk: { color: Colors.success },
+
+    bottom: { paddingTop: 24 },
+    ctaContainer: { alignSelf: 'stretch' },
+    cta: {
+        height: 56,
+        borderRadius: Radius.pill,
+        backgroundColor: Colors.primary,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        ...Shadow.float,
+    },
+    ctaDisabled: { opacity: 0.7 },
+    ctaText: { ...Fonts.semibold, fontSize: 15, color: '#FFFFFF' },
 });
 
 export default ForgotPasswordScreen;

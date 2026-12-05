@@ -1,27 +1,44 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image, ScrollView, ActivityIndicator, Alert } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Image, ScrollView, ActivityIndicator } from 'react-native';
+import { Alert } from '../utils/Alert';
 import { Colors } from '../constants/Colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../components/Icon';
 import * as ImagePicker from 'expo-image-picker';
-import { MockAIService } from '../services/MockAIService';
+import { FabricAIService } from '../services/FabricAIService';
+
+// Calidad reducida: la foto viaja en base64 y la API acepta hasta ~5 MB por imagen.
+const PICKER_OPTIONS = {
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.5,
+    base64: true,
+};
 
 const FabricAIScreen = ({ navigation }) => {
-    const [imageUri, setImageUri] = useState(null);
+    const [image, setImage] = useState(null); // { uri, base64, mimeType }
+    const imageUri = image?.uri;
     const [analyzing, setAnalyzing] = useState(false);
     const [result, setResult] = useState(null);
+    const [history, setHistory] = useState([]);
+
+    useEffect(() => {
+        FabricAIService.getHistory().then(setHistory);
+    }, []);
+
+    const setPickedImage = (asset) => {
+        setImage({ uri: asset.uri, base64: asset.base64, mimeType: asset.mimeType || 'image/jpeg' });
+        setResult(null);
+    };
 
     const pickImage = async () => {
         const result = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
-            allowsEditing: true,
-            aspect: [1, 1],
-            quality: 1,
+            mediaTypes: ['images'],
+            ...PICKER_OPTIONS,
         });
 
         if (!result.canceled) {
-            setImageUri(result.assets[0].uri);
-            setResult(null); // Reset previous result
+            setPickedImage(result.assets[0]);
         }
     };
 
@@ -32,36 +49,42 @@ const FabricAIScreen = ({ navigation }) => {
             return;
         }
 
-        const result = await ImagePicker.launchCameraAsync({
-            allowsEditing: true,
-            aspect: [1, 1],
-            quality: 1,
-        });
+        const result = await ImagePicker.launchCameraAsync(PICKER_OPTIONS);
 
         if (!result.canceled) {
-            setImageUri(result.assets[0].uri);
-            setResult(null);
+            setPickedImage(result.assets[0]);
         }
     };
 
     const analyzeImage = async () => {
-        if (!imageUri) return;
+        if (!image?.base64) {
+            Alert.alert('Error', 'No se pudo leer la imagen. Vuelve a elegirla.');
+            return;
+        }
 
         setAnalyzing(true);
         try {
-            const data = await MockAIService.analyzeFabric(imageUri);
+            const data = await FabricAIService.analyzeFabric(image.base64, image.mimeType);
             setResult(data);
+            if (data.isFabric !== false) {
+                setHistory(await FabricAIService.saveToHistory(data, image.uri));
+            }
         } catch (e) {
-            Alert.alert('Error', 'No se pudo analizar la tela');
+            Alert.alert('Error', e.message || 'No se pudo analizar la tela');
         } finally {
             setAnalyzing(false);
         }
     };
 
+    const showFromHistory = (entry) => {
+        setImage({ uri: entry.imageUri });
+        setResult(entry);
+    };
+
     return (
         <SafeAreaView style={styles.container}>
             <View style={styles.header}>
-                <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigation.goBack()} style={styles.backButton}>
                     <Ionicons name="arrow-back" size={24} color={Colors.text} />
                 </TouchableOpacity>
                 <Text style={styles.title}>Identificador de Telas</Text>
@@ -133,6 +156,36 @@ const FabricAIScreen = ({ navigation }) => {
                             <Text style={styles.resultLabel}>Cuidado:</Text>
                             <Text style={styles.resultValue}>{result.care}</Text>
                         </View>
+                        {!!result.sewingTips && (
+                            <View style={styles.resultRow}>
+                                <Text style={styles.resultLabel}>Consejos de costura:</Text>
+                                <Text style={styles.resultValue}>{result.sewingTips}</Text>
+                            </View>
+                        )}
+                    </View>
+                )}
+
+                {history.length > 0 && (
+                    <View style={styles.historySection}>
+                        <Text style={styles.historyTitle}>Telas analizadas</Text>
+                        {history.map((entry) => (
+                            <TouchableOpacity key={entry.id} style={styles.historyItem} onPress={() => showFromHistory(entry)}>
+                                {entry.imageUri ? (
+                                    <Image source={{ uri: entry.imageUri }} style={styles.historyThumb} />
+                                ) : (
+                                    <View style={[styles.historyThumb, styles.placeholder]}>
+                                        <Ionicons name="shirt-outline" size={20} color={Colors.textSecondary} />
+                                    </View>
+                                )}
+                                <View style={{ flex: 1 }}>
+                                    <Text style={styles.historyName}>{entry.type}</Text>
+                                    <Text style={styles.historyMeta} numberOfLines={1}>{entry.composition}</Text>
+                                </View>
+                                <Text style={styles.historyMeta}>
+                                    {new Date(entry.analyzedAt).toLocaleDateString()}
+                                </Text>
+                            </TouchableOpacity>
+                        ))}
                     </View>
                 )}
             </ScrollView>
@@ -153,8 +206,10 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.surface,
     },
     title: {
+
+        fontWeight: '700',
         fontSize: 20,
-        fontWeight: 'bold',
+
         color: Colors.text,
     },
     content: {
@@ -165,7 +220,7 @@ const styles = StyleSheet.create({
         height: 300,
         borderRadius: 16,
         overflow: 'hidden',
-        backgroundColor: '#E0E0E0',
+        backgroundColor: Colors.border,
         marginBottom: 20,
         borderWidth: 1,
         borderColor: Colors.border,
@@ -217,7 +272,7 @@ const styles = StyleSheet.create({
         opacity: 0.7,
     },
     analyzeButtonText: {
-        color: Colors.text,
+        color: Colors.onPrimary,
         fontSize: 18,
         fontWeight: 'bold',
     },
@@ -241,18 +296,20 @@ const styles = StyleSheet.create({
         paddingBottom: 10,
     },
     resultTitle: {
+
+        fontWeight: '700',
         fontSize: 24,
-        fontWeight: 'bold',
+
         color: Colors.primary,
     },
     confidenceBadge: {
-        backgroundColor: '#E8F5E9',
+        backgroundColor: Colors.successSoft,
         paddingHorizontal: 8,
         paddingVertical: 4,
         borderRadius: 8,
     },
     confidenceText: {
-        color: '#388E3C',
+        color: Colors.success,
         fontSize: 12,
         fontWeight: 'bold',
     },
@@ -268,6 +325,41 @@ const styles = StyleSheet.create({
         fontSize: 16,
         color: Colors.text,
         fontWeight: '500',
+    },
+    historySection: {
+        marginTop: 30,
+    },
+    historyTitle: {
+
+        fontWeight: '700',
+        fontSize: 18,
+
+        color: Colors.text,
+        marginBottom: 12,
+    },
+    historyItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: Colors.surface,
+        borderRadius: 12,
+        padding: 10,
+        marginBottom: 8,
+    },
+    historyThumb: {
+        width: 44,
+        height: 44,
+        borderRadius: 8,
+        marginRight: 12,
+        backgroundColor: Colors.border,
+    },
+    historyName: {
+        fontSize: 15,
+        fontWeight: '600',
+        color: Colors.text,
+    },
+    historyMeta: {
+        fontSize: 12,
+        color: Colors.textSecondary,
     },
 });
 

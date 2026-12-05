@@ -3,1264 +3,407 @@ import React, {
     useState,
     useEffect,
     useContext,
+    useRef,
 } from 'react';
-
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
     supabase,
     SupabaseAuthService,
+    resolveProfileForAuthUser,
+    signOutOnServer,
 } from '../services/supabaseClient';
-
+import {
+    startSessionClock,
+    touchSession,
+    isSessionExpired,
+    clearSessionClock,
+    switchLocalDataOwner,
+} from '../services/sessionSecurity';
+import { AuthMessages, isNetworkError, devLog } from '../utils/authErrors';
+import { Alert } from '../utils/Alert';
 
 const AuthContext = createContext(null);
 
+export const useAuth = () => useContext(AuthContext);
+
+// Marca que hay una recuperación de contraseña a medias (código verificado,
+// contraseña aún sin cambiar). Esa sesión temporal nunca da acceso a la app.
+const RECOVERY_PENDING_KEY = '@hemly_recovery_pending';
 
 /**
- * Hook para acceder al contexto de autenticación.
+ * ¿El servidor reconoce todavía esta sesión? (existe, no fue cerrada y no
+ * pasó de 14 días). Sin internet se da por buena para poder trabajar offline;
+ * el servidor igual rechaza los datos si ya no es válida.
  */
-export const useAuth = () => {
-    return useContext(AuthContext);
+const serverSessionIsValid = async () => {
+    try {
+        const { data, error } = await supabase.rpc('current_session_valid');
+        if (error) {
+            return isNetworkError(error);
+        }
+        return data === true;
+    } catch (error) {
+        return isNetworkError(error);
+    }
 };
-
 
 /**
  * ============================================================
  * AUTH PROVIDER
  * ============================================================
  */
-export const AuthProvider = ({
-    children,
-}) => {
+export const AuthProvider = ({ children }) => {
+    const [user, setUser] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const userRef = useRef(null);
 
-    const [user, setUser] =
-        useState(null);
-
-    const [loading, setLoading] =
-        useState(true);
-
+    useEffect(() => {
+        userRef.current = user;
+    }, [user]);
 
     /**
-     * ========================================================
-     * GUARDAR PERFIL LOCAL
-     * ========================================================
+     * Guarda el perfil en el teléfono (y el perfil antiguo de modista
+     * que todavía leen algunas pantallas).
      */
-    const saveLocalUser = async (
-        userData
-    ) => {
-        if (!userData) {
-            return;
-        }
+    const saveLocalUser = async (profile) => {
+        if (!profile) return;
+
+        // Versiones anteriores guardaban la contraseña aquí: se descarta siempre.
+        const { password, ...userData } = profile;
 
         try {
-            await AsyncStorage.setItem(
-                '@auth_user',
-                JSON.stringify(userData)
-            );
+            await AsyncStorage.setItem('@auth_user', JSON.stringify(userData));
 
-            /**
-             * Compatibilidad con el perfil antiguo
-             * de modista.
-             */
-            if (
-                userData.role ===
-                'seamstress'
-            ) {
+            if (userData.role === 'seamstress') {
                 const profileData = {
-                    id:
-                        userData.id,
-
-                    authUserId:
-                        userData.authUserId ||
-                        null,
-
+                    id: userData.id,
+                    authUserId: userData.authUserId || null,
                     name:
                         userData.name ||
-                        `${userData.firstName || ''} ${userData.lastName || ''}`
-                            .trim() ||
-                        userData.email
-                            ?.split('@')[0] ||
+                        `${userData.firstName || ''} ${userData.lastName || ''}`.trim() ||
+                        userData.email?.split('@')[0] ||
                         'Usuario',
-
-                    email:
-                        userData.email,
-
-                    phone:
-                        userData.phone ||
-                        '',
-
-                    specialties:
-                        userData.specialties ||
-                        [
-                            'Moda Femenina',
-                            'Trajes',
-                            'Alteraciones',
-                        ],
-
-                    experience:
-                        userData.experience ||
-                        '5 años',
-
-                    rating:
-                        userData.rating ||
-                        4.8,
-
+                    email: userData.email,
+                    phone: userData.phone || '',
+                    specialties: userData.specialties || ['Moda Femenina', 'Trajes', 'Alteraciones'],
+                    experience: userData.experience || '5 años',
+                    rating: userData.rating || 4.8,
                     bio:
                         userData.bio ||
                         'Especialista en vestidos de fiesta, alta costura y arreglos a medida.',
-
-                    avatar:
-                        userData.photoUrl ||
-                        null,
-
-                    address:
-                        userData.address ||
-                        'Bogotá',
-
-                    updatedAt:
-                        new Date().toISOString(),
+                    avatar: userData.photoUrl || null,
+                    address: userData.address || 'Bogotá',
+                    updatedAt: new Date().toISOString(),
                 };
 
                 await AsyncStorage.setItem(
                     '@hemly_seamstress_profile',
-                    JSON.stringify(
-                        profileData
-                    )
+                    JSON.stringify(profileData)
                 );
             }
-
         } catch (error) {
-            console.warn(
-                '[AuthContext] Error guardando usuario:',
-                error.message
-            );
+            devLog('[AuthContext] Error guardando usuario:', error.message);
         }
     };
 
+    const clearLocalUser = async () => {
+        try {
+            await AsyncStorage.multiRemove(['@auth_user', '@hemly_seamstress_profile']);
+            await clearSessionClock();
+        } catch (error) {
+            devLog('[AuthContext] Error limpiando datos locales:', error.message);
+        }
+    };
+
+    /**
+     * Deja entrar a una cuenta: aparta los datos locales de otra cuenta
+     * que hubiera usado este teléfono, guarda el perfil y, si es un inicio
+     * de sesión nuevo, arranca el reloj de vencimiento.
+     */
+    const enterApp = async (profile, { freshLogin = false, activate = true } = {}) => {
+        await switchLocalDataOwner(profile.authUserId || profile.id);
+        if (freshLogin) {
+            await startSessionClock();
+        }
+        await saveLocalUser(profile);
+        if (activate) {
+            setUser(profile);
+        }
+    };
+
+    /**
+     * Perfil de Hemly para una sesión de Supabase.
+     */
+    const profileFor = async (authUser) => {
+        const fromDatabase = await resolveProfileForAuthUser(authUser);
+        if (fromDatabase) return fromDatabase;
+
+        // Hay cuenta pero aún no fila en clientes/modistas: usamos lo guardado
+        // en el teléfono si es de este mismo usuario, o un perfil mínimo.
+        try {
+            const stored = await AsyncStorage.getItem('@auth_user');
+            const storedUser = stored ? JSON.parse(stored) : null;
+            if (
+                storedUser?.email &&
+                storedUser.email.toLowerCase() === authUser.email?.toLowerCase()
+            ) {
+                const { password, ...storedProfile } = storedUser;
+                return {
+                    ...storedProfile,
+                    id: storedUser.id || authUser.id,
+                    authUserId: authUser.id,
+                    email: authUser.email,
+                };
+            }
+        } catch {
+            // Perfil guardado ilegible: seguimos con el perfil mínimo.
+        }
+
+        const metadataRole =
+            authUser.user_metadata?.role === 'seamstress' ? 'seamstress' : 'customer';
+        return buildFallbackProfile(authUser, metadataRole);
+    };
+
+    /**
+     * Cierra la sesión porque venció (inactividad, duración máxima o el
+     * servidor ya no la reconoce).
+     */
+    const expireSession = async ({ notify }) => {
+        await signOutOnServer('local');
+        await clearLocalUser();
+        setUser(null);
+        if (notify) {
+            Alert.alert('Sesión vencida', AuthMessages.sessionExpired);
+        }
+    };
 
     /**
      * ========================================================
-     * CARGAR SESIÓN AL ABRIR LA APP
+     * AL ABRIR LA APP
      * ========================================================
-     *
-     * IMPORTANTE:
-     *
-     * Ya no confiamos únicamente en @auth_user.
-     *
-     * Primero verificamos la sesión REAL de Supabase.
      */
     useEffect(() => {
-
         let mounted = true;
 
-        const initializeAuth =
-            async () => {
+        const initializeAuth = async () => {
+            try {
+                const { data } = await supabase.auth.getSession();
+                const session = data?.session;
 
-                try {
-
-                    /**
-                     * 1. Obtener sesión real de Supabase.
-                     */
-                    const {
-                        data,
-                        error,
-                    } =
-                        await supabase.auth
-                            .getSession();
-
-                    if (error) {
-                        console.warn(
-                            '[AuthContext] Error obteniendo sesión:',
-                            error.message
-                        );
-                    }
-
-                    const session =
-                        data?.session;
-
-                    /**
-                     * No existe sesión Supabase.
-                     */
-                    if (!session?.user) {
-
-                        if (mounted) {
-                            setUser(null);
-                        }
-
-                        /**
-                         * Eliminamos el usuario local
-                         * para evitar sesiones falsas.
-                         */
-                        await AsyncStorage.removeItem(
-                            '@auth_user'
-                        );
-
-                        return;
-                    }
-
-                    /**
-                     * 2. Tenemos sesión Supabase.
-                     *
-                     * Intentamos recuperar el perfil
-                     * real de Hemly.
-                     */
-                    const authUser =
-                        session.user;
-
-                    let profileResult =
-                        null;
-
-                    /**
-                     * Primero buscar por user_id.
-                     */
-                    profileResult =
-                        await findProfileForAuthUser(
-                            authUser
-                        );
-
-                    /**
-                     * Si no existe, buscamos por email.
-                     */
-                    if (!profileResult) {
-                        profileResult =
-                            await findProfileByEmailForAuthUser(
-                                authUser
-                            );
-                    }
-
-                    /**
-                     * Si encontramos perfil:
-                     */
-                    if (profileResult) {
-
-                        if (mounted) {
-                            await saveLocalUser(
-                                profileResult
-                            );
-
-                            setUser(
-                                profileResult
-                            );
-                        }
-
-                        return;
-                    }
-
-                    /**
-                     * Si tenemos Auth pero no tenemos
-                     * fila en clientes/modistas, intentamos
-                     * recuperar información del AsyncStorage.
-                     *
-                     * Esto ayuda durante migraciones.
-                     */
-                    const stored =
-                        await AsyncStorage.getItem(
-                            '@auth_user'
-                        );
-
-                    if (stored) {
-
-                        try {
-
-                            const storedUser =
-                                JSON.parse(
-                                    stored
-                                );
-
-                            /**
-                             * Solo usamos el almacenamiento
-                             * local si coincide el email.
-                             */
-                            if (
-                                storedUser?.email &&
-                                storedUser.email
-                                    .toLowerCase() ===
-                                authUser.email
-                                    ?.toLowerCase()
-                            ) {
-
-                                const recoveredUser = {
-                                    ...storedUser,
-
-                                    id:
-                                        storedUser.id ||
-                                        authUser.id,
-
-                                    authUserId:
-                                        authUser.id,
-
-                                    email:
-                                        authUser.email,
-                                };
-
-                                if (mounted) {
-                                    setUser(
-                                        recoveredUser
-                                    );
-                                }
-
-                                return;
-                            }
-
-                        } catch (parseError) {
-                            console.warn(
-                                '[AuthContext] Error leyendo @auth_user:',
-                                parseError.message
-                            );
-                        }
-                    }
-
-                    /**
-                     * Si llegamos aquí:
-                     *
-                     * Existe cuenta Auth pero todavía
-                     * no existe perfil de Hemly.
-                     *
-                     * Creamos un perfil mínimo usando
-                     * el role guardado en metadata.
-                     */
-                    const metadata =
-                        authUser.user_metadata ||
-                        {};
-
-                    const metadataRole =
-                        metadata.role ===
-                            'seamstress'
-                            ? 'seamstress'
-                            : 'customer';
-
-                    const profile =
-                        buildFallbackProfile(
-                            authUser,
-                            metadataRole
-                        );
-
-                    await saveLocalUser(
-                        profile
-                    );
-
-                    if (mounted) {
-                        setUser(profile);
-                    }
-
-                } catch (error) {
-
-                    console.error(
-                        '[AuthContext] Error inicializando autenticación:',
-                        error
-                    );
-
-                    if (mounted) {
-                        setUser(null);
-                    }
-
-                } finally {
-
-                    if (mounted) {
-                        setLoading(false);
-                    }
-
+                if (!session?.user) {
+                    await clearLocalUser();
+                    await AsyncStorage.removeItem(RECOVERY_PENDING_KEY);
+                    if (mounted) setUser(null);
+                    return;
                 }
-            };
 
+                // Una recuperación de contraseña quedó a medias: esa sesión
+                // temporal se cierra y hay que entrar con contraseña.
+                if (await AsyncStorage.getItem(RECOVERY_PENDING_KEY)) {
+                    await signOutOnServer('local');
+                    await AsyncStorage.removeItem(RECOVERY_PENDING_KEY);
+                    await clearLocalUser();
+                    if (mounted) setUser(null);
+                    return;
+                }
+
+                if ((await isSessionExpired()) || !(await serverSessionIsValid())) {
+                    await expireSession({ notify: false });
+                    return;
+                }
+
+                await touchSession();
+
+                const profile = await profileFor(session.user);
+                if (mounted) {
+                    await enterApp(profile);
+                }
+            } catch (error) {
+                devLog('[AuthContext] Error inicializando autenticación:', error?.message);
+                if (mounted) setUser(null);
+            } finally {
+                if (mounted) setLoading(false);
+            }
+        };
 
         initializeAuth();
 
-
-        /**
-         * ====================================================
-         * ESCUCHAR CAMBIOS DE SESIÓN SUPABASE
-         * ====================================================
-         */
-        const {
-            data: authListener,
-        } =
-            supabase.auth.onAuthStateChange(
-                async (
-                    event,
-                    session
-                ) => {
-
-                    console.log(
-                        '[AuthContext] Auth event:',
-                        event
-                    );
-
-                    if (!mounted) {
-                        return;
-                    }
-
-                    /**
-                     * SIGNED_OUT
-                     */
-                    if (
-                        event ===
-                        'SIGNED_OUT'
-                    ) {
-
-                        await AsyncStorage.removeItem(
-                            '@auth_user'
-                        );
-
-                        await AsyncStorage.removeItem(
-                            '@hemly_seamstress_profile'
-                        );
-
-                        setUser(null);
-
-                        return;
-                    }
-
-                    /**
-                     * LOGIN / TOKEN REFRESH
-                     */
-                    if (
-                        session?.user
-                    ) {
-
-                        /**
-                         * Evitamos hacer demasiadas
-                         * consultas durante TOKEN_REFRESHED.
-                         *
-                         * Si ya tenemos el mismo usuario,
-                         * no necesitamos reconstruirlo.
-                         */
-                        if (
-                            user?.authUserId ===
-                            session.user.id
-                        ) {
-                            return;
-                        }
-
-                        try {
-
-                            const profile =
-                                await findProfileForAuthUser(
-                                    session.user
-                                );
-
-                            if (
-                                profile
-                            ) {
-
-                                await saveLocalUser(
-                                    profile
-                                );
-
-                                setUser(
-                                    profile
-                                );
-
-                            }
-
-                        } catch (error) {
-
-                            console.warn(
-                                '[AuthContext] Error sincronizando sesión:',
-                                error.message
-                            );
-                        }
-                    }
-                }
-            );
-
+        // Solo reaccionamos al cierre de sesión (manual, por vencimiento o
+        // porque Supabase no pudo renovar el token). Los inicios de sesión
+        // los maneja cada flujo (login, Google, registro) de forma explícita.
+        // No se llama a Supabase dentro del callback (puede bloquearse).
+        const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
+            devLog('[AuthContext] Auth event:', event);
+            if (!mounted || event !== 'SIGNED_OUT') return;
+            setTimeout(async () => {
+                await clearLocalUser();
+                if (mounted) setUser(null);
+            }, 0);
+        });
 
         return () => {
-
             mounted = false;
-
-            authListener?.subscription
-                ?.unsubscribe();
-
+            authListener?.subscription?.unsubscribe();
         };
-
     }, []);
 
+    /**
+     * ========================================================
+     * AL VOLVER A LA APP / AL SALIR DE ELLA
+     * ========================================================
+     */
+    useEffect(() => {
+        const subscription = AppState.addEventListener('change', async (state) => {
+            // En el teléfono, el token solo se renueva con la app en primer plano.
+            if (Platform.OS !== 'web') {
+                if (state === 'active') supabase.auth.startAutoRefresh();
+                else supabase.auth.stopAutoRefresh();
+            }
+
+            if (!userRef.current) return;
+
+            if (state === 'active') {
+                if ((await isSessionExpired()) || !(await serverSessionIsValid())) {
+                    await expireSession({ notify: true });
+                    return;
+                }
+            }
+            await touchSession();
+        });
+
+        return () => subscription.remove();
+    }, []);
 
     /**
      * ========================================================
-     * BUSCAR PERFIL POR USER_ID
+     * INICIAR SESIÓN
      * ========================================================
      */
-    const findProfileForAuthUser =
-        async (authUser) => {
-
-            if (!authUser?.id) {
-                return null;
-            }
-
-            try {
-
-                /**
-                 * MODISTA
-                 */
-                const {
-                    data: seamstress,
-                } =
-                    await supabase
-                        .from('modistas')
-                        .select('*')
-                        .eq(
-                            'user_id',
-                            authUser.id
-                        )
-                        .maybeSingle();
-
-                if (
-                    seamstress
-                ) {
-
-                    return {
-                        id:
-                            seamstress.id,
-
-                        authUserId:
-                            authUser.id,
-
-                        name:
-                            `${seamstress.nombres || ''} ${seamstress.apellidos || ''}`
-                                .trim() ||
-                            authUser.email
-                                ?.split('@')[0] ||
-                            'Usuario',
-
-                        firstName:
-                            seamstress.nombres ||
-                            '',
-
-                        lastName:
-                            seamstress.apellidos ||
-                            '',
-
-                        email:
-                            seamstress.email ||
-                            authUser.email,
-
-                        phone:
-                            seamstress.telefono ||
-                            '',
-
-                        role:
-                            'seamstress',
-
-                        address:
-                            seamstress.direccion ||
-                            '',
-
-                        neighborhood:
-                            '',
-
-                        city:
-                            'Bogotá',
-
-                        specialties:
-                            seamstress.especialidad
-                                ? String(
-                                    seamstress.especialidad
-                                )
-                                    .split(',')
-                                    .map(
-                                        (item) =>
-                                            item.trim()
-                                    )
-                                    .filter(
-                                        Boolean
-                                    )
-                                : [],
-
-                        bio:
-                            seamstress.descripcion ||
-                            '',
-
-                        photoUrl:
-                            authUser.user_metadata
-                                ?.avatar_url ||
-                            authUser.user_metadata
-                                ?.picture ||
-                            null,
-                    };
-                }
-
-
-                /**
-                 * CLIENTE
-                 */
-                const {
-                    data: customer,
-                } =
-                    await supabase
-                        .from('clientes')
-                        .select('*')
-                        .eq(
-                            'user_id',
-                            authUser.id
-                        )
-                        .maybeSingle();
-
-                if (
-                    customer
-                ) {
-
-                    return {
-                        id:
-                            customer.id,
-
-                        authUserId:
-                            authUser.id,
-
-                        name:
-                            `${customer.nombres || ''} ${customer.apellidos || ''}`
-                                .trim() ||
-                            authUser.email
-                                ?.split('@')[0] ||
-                            'Usuario',
-
-                        firstName:
-                            customer.nombres ||
-                            '',
-
-                        lastName:
-                            customer.apellidos ||
-                            '',
-
-                        email:
-                            customer.email ||
-                            authUser.email,
-
-                        phone:
-                            customer.telefono ||
-                            '',
-
-                        role:
-                            'customer',
-
-                        address:
-                            customer.direccion_completa ||
-                            '',
-
-                        neighborhood:
-                            customer.barrio ||
-                            '',
-
-                        city:
-                            customer.ciudad ||
-                            'Bogotá',
-
-                        photoUrl:
-                            authUser.user_metadata
-                                ?.avatar_url ||
-                            authUser.user_metadata
-                                ?.picture ||
-                            null,
-                    };
-                }
-
-                return null;
-
-            } catch (error) {
-
-                console.warn(
-                    '[AuthContext] findProfileForAuthUser:',
-                    error.message
-                );
-
-                return null;
-            }
-        };
-
-
-    /**
-     * ========================================================
-     * BUSCAR PERFIL POR EMAIL
-     * ========================================================
-     */
-    const findProfileByEmailForAuthUser =
-        async (authUser) => {
-
-            const email =
-                authUser?.email
-                    ?.trim()
-                    .toLowerCase();
-
-            if (!email) {
-                return null;
-            }
-
-            try {
-
-                /**
-                 * Primero MODISTA.
-                 */
-                const {
-                    data: seamstress,
-                } =
-                    await supabase
-                        .from('modistas')
-                        .select('*')
-                        .eq(
-                            'email',
-                            email
-                        )
-                        .maybeSingle();
-
-                if (
-                    seamstress
-                ) {
-
-                    /**
-                     * Vincular el perfil antiguo
-                     * con auth.users.
-                     */
-                    await supabase
-                        .from('modistas')
-                        .update({
-                            user_id:
-                                authUser.id,
-                        })
-                        .eq(
-                            'id',
-                            seamstress.id
-                        );
-
-                    return {
-                        id:
-                            seamstress.id,
-
-                        authUserId:
-                            authUser.id,
-
-                        name:
-                            `${seamstress.nombres || ''} ${seamstress.apellidos || ''}`
-                                .trim(),
-
-                        firstName:
-                            seamstress.nombres ||
-                            '',
-
-                        lastName:
-                            seamstress.apellidos ||
-                            '',
-
-                        email:
-                            seamstress.email,
-
-                        phone:
-                            seamstress.telefono ||
-                            '',
-
-                        role:
-                            'seamstress',
-
-                        address:
-                            seamstress.direccion ||
-                            '',
-
-                        specialties:
-                            seamstress.especialidad
-                                ? String(
-                                    seamstress.especialidad
-                                )
-                                    .split(',')
-                                    .map(
-                                        (item) =>
-                                            item.trim()
-                                    )
-                                : [],
-
-                        bio:
-                            seamstress.descripcion ||
-                            '',
-
-                        photoUrl:
-                            authUser.user_metadata
-                                ?.avatar_url ||
-                            authUser.user_metadata
-                                ?.picture ||
-                            null,
-                    };
-                }
-
-
-                /**
-                 * Después CLIENTE.
-                 */
-                const {
-                    data: customer,
-                } =
-                    await supabase
-                        .from('clientes')
-                        .select('*')
-                        .eq(
-                            'email',
-                            email
-                        )
-                        .maybeSingle();
-
-                if (
-                    customer
-                ) {
-
-                    await supabase
-                        .from('clientes')
-                        .update({
-                            user_id:
-                                authUser.id,
-                        })
-                        .eq(
-                            'id',
-                            customer.id
-                        );
-
-                    return {
-                        id:
-                            customer.id,
-
-                        authUserId:
-                            authUser.id,
-
-                        name:
-                            `${customer.nombres || ''} ${customer.apellidos || ''}`
-                                .trim(),
-
-                        firstName:
-                            customer.nombres ||
-                            '',
-
-                        lastName:
-                            customer.apellidos ||
-                            '',
-
-                        email:
-                            customer.email,
-
-                        phone:
-                            customer.telefono ||
-                            '',
-
-                        role:
-                            'customer',
-
-                        address:
-                            customer.direccion_completa ||
-                            '',
-
-                        neighborhood:
-                            customer.barrio ||
-                            '',
-
-                        city:
-                            customer.ciudad ||
-                            'Bogotá',
-
-                        photoUrl:
-                            authUser.user_metadata
-                                ?.avatar_url ||
-                            authUser.user_metadata
-                                ?.picture ||
-                            null,
-                    };
-                }
-
-                return null;
-
-            } catch (error) {
-
-                console.warn(
-                    '[AuthContext] findProfileByEmailForAuthUser:',
-                    error.message
-                );
-
-                return null;
-            }
-        };
-
-
-    /**
-     * ========================================================
-     * LOGIN NORMAL
-     * ========================================================
-     */
-    const login = async (
-        userData
-    ) => {
-
-        try {
-
-            const result =
-                await SupabaseAuthService.loginUser({
-                    email:
-                        userData.email,
-
-                    password:
-                        userData.password,
-
-                    role:
-                        userData.role,
-                });
-
-            if (
-                result?.success === false
-            ) {
-                return result;
-            }
-
-            const activeUser =
-                result?.user;
-
-            if (!activeUser) {
-                return {
-                    success: false,
-                    error:
-                        'No se pudo obtener el usuario.',
-                };
-            }
-
-            await saveLocalUser(
-                activeUser
-            );
-
-            setUser(
-                activeUser
-            );
-
-            return {
-                success: true,
-                user:
-                    activeUser,
-            };
-
-        } catch (error) {
-
-            console.error(
-                '[AuthContext] login:',
-                error
-            );
-
-            return {
-                success: false,
-                error:
-                    error?.message ||
-                    'No se pudo iniciar sesión.',
-            };
+    const login = async (userData) => {
+        const result = await SupabaseAuthService.loginUser({
+            email: userData.email,
+            password: userData.password,
+            role: userData.role,
+        });
+
+        if (!result?.success || !result.user) {
+            return { success: false, error: result?.error || AuthMessages.login };
         }
+
+        await AsyncStorage.removeItem(RECOVERY_PENDING_KEY);
+        await enterApp(result.user, { freshLogin: true });
+        return { success: true, user: result.user };
     };
 
+    const loginWithGoogle = async (role = 'customer') => {
+        // SupabaseAuthService decide el rol real: si la cuenta ya existe,
+        // se respeta el suyo y no el elegido en pantalla.
+        const result = await SupabaseAuthService.loginWithGoogle({ role });
 
-    /**
-     * ========================================================
-     * GOOGLE LOGIN
-     * ========================================================
-     */
-    const loginWithGoogle =
-        async (
-            role = 'customer'
-        ) => {
+        if (result?.cancelled) {
+            return { success: false, cancelled: true };
+        }
+        if (!result?.success || !result.user) {
+            return { success: false, error: result?.error || AuthMessages.google };
+        }
 
-            try {
-
-                console.log(
-                    '[AuthContext] Google login. Rol inicial:',
-                    role
-                );
-
-                const result =
-                    await SupabaseAuthService.loginWithGoogle({
-                        role,
-                    });
-
-                if (
-                    result?.success === false
-                ) {
-                    return result;
-                }
-
-                const googleUser =
-                    result?.user;
-
-                if (!googleUser) {
-                    return {
-                        success: false,
-                        error:
-                            'Google inició sesión, pero no se pudo obtener el perfil.',
-                    };
-                }
-
-                /**
-                 * IMPORTANTE:
-                 *
-                 * SupabaseAuthService ya determinó el rol
-                 * real del usuario.
-                 *
-                 * NO hacemos:
-                 *
-                 * googleUser.role = role
-                 *
-                 * porque eso podría cambiar el rol
-                 * de un usuario existente.
-                 */
-
-                await saveLocalUser(
-                    googleUser
-                );
-
-                setUser(
-                    googleUser
-                );
-
-                return {
-                    ...result,
-                    success: true,
-                    user:
-                        googleUser,
-                };
-
-            } catch (error) {
-
-                console.error(
-                    '[AuthContext] loginWithGoogle:',
-                    error
-                );
-
-                return {
-                    success: false,
-                    error:
-                        error?.message ||
-                        'No se pudo iniciar sesión con Google.',
-                };
-            }
-        };
-
+        await AsyncStorage.removeItem(RECOVERY_PENDING_KEY);
+        await enterApp(result.user, { freshLogin: true });
+        return { ...result, success: true, user: result.user };
+    };
 
     /**
      * ========================================================
      * REGISTRO
      * ========================================================
+     * autoSetUser = false deja la sesión lista pero no entra a la app
+     * hasta llamar a completeAuth (la pantalla muestra antes un aviso).
      */
-    const register =
-        async (
-            userData,
-            autoSetUser = true
-        ) => {
+    const register = async (userData, autoSetUser = true) => {
+        const result = await SupabaseAuthService.registerUser({
+            email: userData.email,
+            password: userData.password,
+            firstName: userData.firstName,
+            lastName: userData.lastName,
+            phone: userData.phone,
+            role: userData.role,
+            additionalData: userData,
+        });
 
-            try {
+        if (!result?.success || !result.user) {
+            return {
+                success: false,
+                needsConfirmation: !!result?.needsConfirmation,
+                error: result?.error || AuthMessages.register,
+            };
+        }
 
-                const result =
-                    await SupabaseAuthService.registerUser({
-                        email:
-                            userData.email,
+        // Nunca se guarda la contraseña junto al perfil.
+        const { password, ...safeUser } = result.user;
 
-                        password:
-                            userData.password,
+        await enterApp(safeUser, { freshLogin: true, activate: autoSetUser });
+        return { success: true, user: safeUser };
+    };
 
-                        firstName:
-                            userData.firstName,
-
-                        lastName:
-                            userData.lastName,
-
-                        phone:
-                            userData.phone,
-
-                        role:
-                            userData.role,
-
-                        additionalData:
-                            userData,
-                    });
-
-                if (
-                    result?.success === false
-                ) {
-                    return result;
-                }
-
-                const activeUser =
-                    result?.user;
-
-                if (!activeUser) {
-                    return {
-                        success: false,
-                        error:
-                            'No se pudo obtener el usuario registrado.',
-                    };
-                }
-
-                await saveLocalUser(
-                    activeUser
-                );
-
-                if (
-                    autoSetUser
-                ) {
-                    setUser(
-                        activeUser
-                    );
-                }
-
-                return {
-                    success: true,
-                    user:
-                        activeUser,
-                };
-
-            } catch (error) {
-
-                console.error(
-                    '[AuthContext] register:',
-                    error
-                );
-
-                return {
-                    success: false,
-                    error:
-                        error?.message ||
-                        'No se pudo completar el registro.',
-                };
-            }
-        };
-
+    const completeAuth = async (userData) => {
+        if (!userData) return;
+        const { password, ...safeUser } = userData;
+        await saveLocalUser(safeUser);
+        setUser(safeUser);
+    };
 
     /**
      * ========================================================
-     * COMPLETE AUTH
+     * CERRAR SESIÓN (revoca la sesión en el servidor)
      * ========================================================
      */
-    const completeAuth =
-        async (
-            userData
-        ) => {
-
-            if (!userData) {
-                return;
-            }
-
-            try {
-
-                await saveLocalUser(
-                    userData
-                );
-
-                setUser(
-                    userData
-                );
-
-            } catch (error) {
-
-                console.error(
-                    '[AuthContext] completeAuth:',
-                    error
-                );
-
-                setUser(
-                    userData
-                );
-            }
-        };
-
+    const logout = async () => {
+        try {
+            await SupabaseAuthService.logout();
+        } finally {
+            await clearLocalUser();
+            setUser(null);
+        }
+    };
 
     /**
      * ========================================================
-     * LOGOUT
+     * RECUPERAR CONTRASEÑA
      * ========================================================
      */
-    const logout =
-        async () => {
+    const sendRecoveryCode = ({ input }) =>
+        SupabaseAuthService.sendRecoveryCode({ input });
 
-            try {
-
-                /**
-                 * Primero cerrar sesión REAL
-                 * en Supabase.
-                 */
-                await SupabaseAuthService
-                    .logout();
-
-            } catch (error) {
-
-                console.warn(
-                    '[AuthContext] Error Supabase logout:',
-                    error.message
-                );
-
-            } finally {
-
-                /**
-                 * Limpiar almacenamiento local
-                 * aunque Supabase falle.
-                 */
-                try {
-
-                    await AsyncStorage.removeItem(
-                        '@auth_user'
-                    );
-
-                    await AsyncStorage.removeItem(
-                        '@hemly_seamstress_profile'
-                    );
-
-                } catch (storageError) {
-
-                    console.warn(
-                        '[AuthContext] Error limpiando AsyncStorage:',
-                        storageError.message
-                    );
-                }
-
-                setUser(null);
-            }
-        };
-
-
-    /**
-     * ========================================================
-     * RECUPERACIÓN
-     * ========================================================
-     */
-    const sendRecoveryCode =
-        async ({
-            input,
-        }) => {
-
-            return await SupabaseAuthService
-                .sendRecoveryCode({
-                    input,
-                });
-        };
-
-
-    const verifyRecoveryCode =
-        async ({
+    const verifyRecoveryCode = async ({ destination, token, method }) => {
+        const result = await SupabaseAuthService.verifyRecoveryCode({
             destination,
             token,
             method,
-        }) => {
+        });
+        if (result?.success) {
+            await AsyncStorage.setItem(RECOVERY_PENDING_KEY, '1');
+        }
+        return result;
+    };
 
-            return await SupabaseAuthService
-                .verifyRecoveryCode({
-                    destination,
-                    token,
-                    method,
-                });
-        };
+    const updateAccountPassword = async ({ newPassword }) => {
+        const result = await SupabaseAuthService.updateAccountPassword({ newPassword });
+        if (result?.success) {
+            await AsyncStorage.removeItem(RECOVERY_PENDING_KEY);
+            await clearLocalUser();
+            setUser(null);
+        }
+        return result;
+    };
 
+    const cancelRecovery = async () => {
+        if (!(await AsyncStorage.getItem(RECOVERY_PENDING_KEY))) return;
+        await SupabaseAuthService.cancelRecovery();
+        await AsyncStorage.removeItem(RECOVERY_PENDING_KEY);
+    };
 
-    const updateAccountPassword =
-        async ({
-            newPassword,
-        }) => {
-
-            return await SupabaseAuthService
-                .updateAccountPassword({
-                    newPassword,
-                });
-        };
-
-
-    /**
-     * ========================================================
-     * PROVIDER
-     * ========================================================
-     */
     return (
         <AuthContext.Provider
             value={{
@@ -1270,14 +413,13 @@ export const AuthProvider = ({
                 login,
                 logout,
                 register,
-
                 completeAuth,
-
                 loginWithGoogle,
 
                 sendRecoveryCode,
                 verifyRecoveryCode,
                 updateAccountPassword,
+                cancelRecovery,
             }}
         >
             {children}
@@ -1285,368 +427,30 @@ export const AuthProvider = ({
     );
 };
 
-
 /**
- * ============================================================
- * HELPERS FUERA DEL PROVIDER
- * ============================================================
- *
- * Estos helpers se utilizan durante la inicialización para
- * poder consultar Supabase sin depender del estado de React.
+ * Perfil mínimo cuando existe la cuenta pero todavía no hay fila
+ * en clientes/modistas.
  */
+const buildFallbackProfile = (authUser, role) => {
+    const metadata = authUser?.user_metadata || {};
+    const email = authUser?.email || '';
+    const firstName =
+        metadata.nombres || metadata.given_name || email.split('@')[0] || 'Usuario';
+    const lastName = metadata.apellidos || metadata.family_name || '';
 
-
-/**
- * Buscar perfil por user_id.
- */
-const findProfileForAuthUser =
-    async (authUser) => {
-
-        if (!authUser?.id) {
-            return null;
-        }
-
-        try {
-
-            const {
-                data: seamstress,
-            } =
-                await supabase
-                    .from('modistas')
-                    .select('*')
-                    .eq(
-                        'user_id',
-                        authUser.id
-                    )
-                    .maybeSingle();
-
-            if (
-                seamstress
-            ) {
-
-                return buildProfileFromDatabaseRow(
-                    seamstress,
-                    'seamstress',
-                    authUser
-                );
-            }
-
-
-            const {
-                data: customer,
-            } =
-                await supabase
-                    .from('clientes')
-                    .select('*')
-                    .eq(
-                        'user_id',
-                        authUser.id
-                    )
-                    .maybeSingle();
-
-            if (
-                customer
-            ) {
-
-                return buildProfileFromDatabaseRow(
-                    customer,
-                    'customer',
-                    authUser
-                );
-            }
-
-            return null;
-
-        } catch (error) {
-
-            console.warn(
-                '[AuthContext] Helper findProfileForAuthUser:',
-                error.message
-            );
-
-            return null;
-        }
-    };
-
-
-/**
- * Buscar perfil por email.
- */
-const findProfileByEmailForAuthUser =
-    async (authUser) => {
-
-        const email =
-            authUser?.email
-                ?.trim()
-                .toLowerCase();
-
-        if (!email) {
-            return null;
-        }
-
-        try {
-
-            const {
-                data: seamstress,
-            } =
-                await supabase
-                    .from('modistas')
-                    .select('*')
-                    .eq(
-                        'email',
-                        email
-                    )
-                    .maybeSingle();
-
-            if (
-                seamstress
-            ) {
-
-                /**
-                 * Vincular registro existente.
-                 */
-                if (!seamstress.user_id) {
-                    await supabase
-                        .from('modistas')
-                        .update({
-                            user_id:
-                                authUser.id,
-                        })
-                        .eq(
-                            'id',
-                            seamstress.id
-                        );
-                }
-
-                return buildProfileFromDatabaseRow(
-                    seamstress,
-                    'seamstress',
-                    authUser
-                );
-            }
-
-
-            const {
-                data: customer,
-            } =
-                await supabase
-                    .from('clientes')
-                    .select('*')
-                    .eq(
-                        'email',
-                        email
-                    )
-                    .maybeSingle();
-
-            if (
-                customer
-            ) {
-
-                if (!customer.user_id) {
-                    await supabase
-                        .from('clientes')
-                        .update({
-                            user_id:
-                                authUser.id,
-                        })
-                        .eq(
-                            'id',
-                            customer.id
-                        );
-                }
-
-                return buildProfileFromDatabaseRow(
-                    customer,
-                    'customer',
-                    authUser
-                );
-            }
-
-            return null;
-
-        } catch (error) {
-
-            console.warn(
-                '[AuthContext] Helper findProfileByEmailForAuthUser:',
-                error.message
-            );
-
-            return null;
-        }
-    };
-
-
-/**
- * Construir perfil a partir de la BD.
- */
-const buildProfileFromDatabaseRow =
-    (
-        row,
+    return {
+        id: authUser?.id,
+        authUserId: authUser?.id,
+        name: `${firstName} ${lastName}`.trim(),
+        firstName,
+        lastName,
+        email,
+        phone: metadata.telefono || '',
         role,
-        authUser
-    ) => {
-
-        const metadata =
-            authUser?.user_metadata ||
-            {};
-
-        const firstName =
-            row?.nombres ||
-            metadata.nombres ||
-            metadata.given_name ||
-            '';
-
-        const lastName =
-            row?.apellidos ||
-            metadata.apellidos ||
-            metadata.family_name ||
-            '';
-
-        const email =
-            row?.email ||
-            authUser?.email ||
-            '';
-
-        return {
-            id:
-                row?.id ||
-                authUser?.id,
-
-            authUserId:
-                authUser?.id ||
-                row?.user_id ||
-                null,
-
-            name:
-                `${firstName} ${lastName}`
-                    .trim() ||
-                email.split('@')[0] ||
-                'Usuario',
-
-            firstName,
-            lastName,
-
-            email,
-
-            phone:
-                row?.telefono ||
-                metadata.telefono ||
-                '',
-
-            role,
-
-            address:
-                row?.direccion ||
-                row?.direccion_completa ||
-                '',
-
-            neighborhood:
-                row?.barrio ||
-                '',
-
-            city:
-                row?.ciudad ||
-                'Bogotá',
-
-            specialties:
-                row?.especialidad
-                    ? String(
-                        row.especialidad
-                    )
-                        .split(',')
-                        .map(
-                            (item) =>
-                                item.trim()
-                        )
-                        .filter(
-                            Boolean
-                        )
-                    : [],
-
-            bio:
-                row?.descripcion ||
-                '',
-
-            photoUrl:
-                metadata.avatar_url ||
-                metadata.picture ||
-                null,
-        };
+        address: '',
+        city: 'Bogotá',
+        specialties: role === 'seamstress' ? ['Moda Femenina', 'Trajes', 'Alteraciones'] : [],
+        bio: '',
+        photoUrl: metadata.avatar_url || metadata.picture || null,
     };
-
-
-/**
- * Perfil mínimo cuando existe Auth pero todavía
- * no existe una fila en clientes/modistas.
- */
-const buildFallbackProfile =
-    (
-        authUser,
-        role
-    ) => {
-
-        const metadata =
-            authUser?.user_metadata ||
-            {};
-
-        const email =
-            authUser?.email ||
-            '';
-
-        const firstName =
-            metadata.nombres ||
-            metadata.given_name ||
-            email.split('@')[0] ||
-            'Usuario';
-
-        const lastName =
-            metadata.apellidos ||
-            metadata.family_name ||
-            '';
-
-        return {
-            id:
-                authUser?.id,
-
-            authUserId:
-                authUser?.id,
-
-            name:
-                `${firstName} ${lastName}`
-                    .trim(),
-
-            firstName,
-            lastName,
-
-            email,
-
-            phone:
-                metadata.telefono ||
-                '',
-
-            role,
-
-            address:
-                '',
-
-            city:
-                'Bogotá',
-
-            specialties:
-                role === 'seamstress'
-                    ? [
-                        'Moda Femenina',
-                        'Trajes',
-                        'Alteraciones',
-                    ]
-                    : [],
-
-            bio:
-                '',
-
-            photoUrl:
-                metadata.avatar_url ||
-                metadata.picture ||
-                null,
-        };
-    };
+};

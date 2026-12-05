@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../../../components/Icon';
 import { Colors } from '../../../constants/Colors';
+import { Radius, Shadow } from '../../../constants/Theme';
 
 const formatCurrency = (val) => {
     if (val === undefined || val === null || isNaN(val)) return '$0';
@@ -143,7 +144,7 @@ const SimpleChart = ({ title, type, data, paymentsInfo, style }) => {
                                 <View style={[styles.segment, { flex: paidCount, backgroundColor: Colors.success }]} />
                             )}
                             {advanceCount > 0 && (
-                                <View style={[styles.segment, { flex: advanceCount, backgroundColor: '#0288D1' }]} />
+                                <View style={[styles.segment, { flex: advanceCount, backgroundColor: Colors.info }]} />
                             )}
                             {pendingCount > 0 && (
                                 <View style={[styles.segment, { flex: pendingCount, backgroundColor: Colors.warning }]} />
@@ -166,9 +167,9 @@ const SimpleChart = ({ title, type, data, paymentsInfo, style }) => {
                             {/* Adelantos */}
                             <View style={[styles.statusCard, { borderColor: '#0288D140' }]}>
                                 <View style={styles.statusCardHeader}>
-                                    <View style={[styles.statusDot, { backgroundColor: '#0288D1' }]} />
+                                    <View style={[styles.statusDot, { backgroundColor: Colors.info }]} />
                                     <Text style={styles.statusName}>Adelantos</Text>
-                                    <Text style={[styles.statusPctBadge, { color: '#0288D1' }]}>{advancePct}%</Text>
+                                    <Text style={[styles.statusPctBadge, { color: Colors.info }]}>{advancePct}%</Text>
                                 </View>
                                 <Text style={styles.statusAmount}>${advanceAmount.toLocaleString()}</Text>
                                 <Text style={styles.statusCount}>{advanceCount} {advanceCount === 1 ? 'pago' : 'pagos'}</Text>
@@ -179,7 +180,7 @@ const SimpleChart = ({ title, type, data, paymentsInfo, style }) => {
                                 <View style={styles.statusCardHeader}>
                                     <View style={[styles.statusDot, { backgroundColor: Colors.warning }]} />
                                     <Text style={styles.statusName}>Pendientes</Text>
-                                    <Text style={[styles.statusPctBadge, { color: '#C97D00' }]}>{pendingPct}%</Text>
+                                    <Text style={[styles.statusPctBadge, { color: Colors.warning }]}>{pendingPct}%</Text>
                                 </View>
                                 <Text style={styles.statusAmount}>${pendingAmount.toLocaleString()}</Text>
                                 <Text style={styles.statusCount}>{pendingCount} {pendingCount === 1 ? 'pendiente' : 'pendientes'}</Text>
@@ -205,16 +206,10 @@ const SimpleChart = ({ title, type, data, paymentsInfo, style }) => {
 const styles = StyleSheet.create({
     chartContainer: {
         backgroundColor: Colors.surface,
-        borderRadius: 16,
-        padding: 16,
+        borderRadius: Radius.card,
+        padding: 20,
         marginBottom: 20,
-        elevation: 2,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.06,
-        shadowRadius: 6,
-        borderWidth: 1,
-        borderColor: '#F0F0F0',
+        ...Shadow.soft,
     },
     chartHeader: {
         flexDirection: 'row',
@@ -235,7 +230,7 @@ const styles = StyleSheet.create({
     maxBadge: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#E8F5E9',
+        backgroundColor: Colors.successSoft,
         paddingHorizontal: 8,
         paddingVertical: 4,
         borderRadius: 8,
@@ -247,7 +242,7 @@ const styles = StyleSheet.create({
         color: Colors.success,
     },
     totalBadge: {
-        backgroundColor: '#EDE7F6',
+        backgroundColor: Colors.primarySoft,
         paddingHorizontal: 10,
         paddingVertical: 4,
         borderRadius: 8,
@@ -276,11 +271,11 @@ const styles = StyleSheet.create({
     },
     gridLine: {
         borderBottomWidth: 1,
-        borderBottomColor: '#F0F0F0',
+        borderBottomColor: Colors.background,
         borderStyle: 'dashed',
     },
     gridLineBase: {
-        borderBottomColor: '#E0E0E0',
+        borderBottomColor: Colors.border,
         borderStyle: 'solid',
     },
     columnsRow: {
@@ -316,7 +311,7 @@ const styles = StyleSheet.create({
         width: '70%',
         maxWidth: 28,
         height: 100,
-        backgroundColor: '#F3F4F6',
+        backgroundColor: Colors.surfaceMuted,
         borderRadius: 6,
         justifyContent: 'flex-end',
         overflow: 'hidden',
@@ -339,7 +334,7 @@ const styles = StyleSheet.create({
     emptyNotice: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F8F9FA',
+        backgroundColor: Colors.surfaceMuted,
         padding: 8,
         borderRadius: 8,
         marginTop: 12,
@@ -357,7 +352,7 @@ const styles = StyleSheet.create({
         height: 12,
         borderRadius: 6,
         overflow: 'hidden',
-        backgroundColor: '#E0E0E0',
+        backgroundColor: Colors.border,
         marginBottom: 16,
     },
     segment: {
@@ -370,7 +365,7 @@ const styles = StyleSheet.create({
     },
     statusCard: {
         flex: 1,
-        backgroundColor: '#FAFAFA',
+        backgroundColor: Colors.surfaceMuted,
         borderRadius: 12,
         padding: 10,
         borderWidth: 1,

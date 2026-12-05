@@ -3,6 +3,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as WebBrowser from 'expo-web-browser';
 import { makeRedirectUri } from 'expo-auth-session';
 import * as Linking from 'expo-linking';
+import {
+    AuthMessages,
+    MIN_PASSWORD_LENGTH,
+    toPublicAuthError,
+    isRateLimitError,
+    isNetworkError,
+    devLog,
+} from '../utils/authErrors';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -28,6 +36,60 @@ export const supabase = createClient(
         },
     }
 );
+
+/**
+ * ============================================================
+ * CIERRE DE SESIÓN EN EL SERVIDOR
+ * ============================================================
+ *
+ * signOut llama a Supabase, que revoca la sesión y sus refresh tokens.
+ * Desde ese momento el servidor rechaza también el token de acceso
+ * (ver private.session_is_active() en la base de datos).
+ *
+ * scope 'local'  -> cierra esta sesión (este dispositivo).
+ * scope 'global' -> cierra todas las sesiones de la cuenta.
+ *
+ * Si no hay internet, el servidor no se entera: igual borramos la sesión
+ * del teléfono para que nadie pueda seguir usándola aquí.
+ */
+const wipeStoredSession = async () => {
+    const key = supabase.auth.storageKey;
+    if (!key) return;
+    await AsyncStorage.multiRemove([key, `${key}-code-verifier`, `${key}-user`]);
+};
+
+export const signOutOnServer = async (scope = 'local') => {
+    try {
+        const { error } = await supabase.auth.signOut({ scope });
+        if (!error) {
+            return { success: true, serverRevoked: true };
+        }
+        devLog('[Supabase] signOut no llegó al servidor:', error.message);
+    } catch (error) {
+        devLog('[Supabase] signOut no llegó al servidor:', error?.message);
+    }
+    await wipeStoredSession();
+    return { success: true, serverRevoked: false };
+};
+
+/**
+ * Antes de iniciar sesión se descarta cualquier sesión previa guardada en
+ * el teléfono (y se revoca en el servidor). Así cada inicio de sesión
+ * recibe un identificador de sesión y tokens nuevos, y nunca se reutiliza
+ * uno anterior.
+ */
+const rotateSessionBeforeSignIn = async () => {
+    try {
+        const { data } = await supabase.auth.getSession();
+        if (data?.session) {
+            await signOutOnServer('local');
+        }
+    } catch {
+        await wipeStoredSession();
+    }
+};
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * ============================================================
@@ -229,12 +291,16 @@ const findProfileByAuthId = async (authUserId) => {
  * Esto es especialmente importante para Google:
  * si el usuario ya existe, respetamos su rol actual.
  */
-const findProfileByEmail = async (email) => {
+const findProfileByEmail = async (email, authUserId) => {
     const clean = cleanEmail(email);
 
-    if (!clean) {
+    if (!clean || !authUserId) {
         return null;
     }
+
+    // Un perfil ya vinculado a OTRA cuenta nunca se entrega por coincidir el correo.
+    const isClaimable = (row) =>
+        row && (!row.user_id || row.user_id === authUserId);
 
     try {
         const { data: seamstress, error: seamstressError } =
@@ -251,7 +317,7 @@ const findProfileByEmail = async (email) => {
             );
         }
 
-        if (seamstress) {
+        if (isClaimable(seamstress)) {
             return {
                 row: seamstress,
                 role: 'seamstress',
@@ -272,7 +338,7 @@ const findProfileByEmail = async (email) => {
             );
         }
 
-        if (customer) {
+        if (isClaimable(customer)) {
             return {
                 row: customer,
                 role: 'customer',
@@ -321,6 +387,36 @@ const attachAuthUserToProfile = async ({
 };
 
 /**
+ * Perfil de Hemly para una sesión de Supabase. Lo usa AuthContext al abrir
+ * la app y cuando cambia la sesión. Devuelve null si no hay fila en
+ * modistas/clientes (AuthContext arma entonces un perfil mínimo).
+ */
+export const resolveProfileForAuthUser = async (authUser) => {
+    if (!authUser?.id) return null;
+
+    let found = await findProfileByAuthId(authUser.id);
+    if (!found) {
+        found = await findProfileByEmail(authUser.email, authUser.id);
+        if (found) {
+            await attachAuthUserToProfile({
+                role: found.role,
+                rowId: found.row.id,
+                authUserId: authUser.id,
+            });
+        }
+    }
+    if (!found) return null;
+
+    const metadata = authUser.user_metadata || {};
+    return buildProfileFromRow({
+        row: found.row,
+        role: found.role,
+        authUser,
+        fallbackAvatar: metadata.avatar_url || metadata.picture || null,
+    });
+};
+
+/**
  * ============================================================
  * SERVICE
  * ============================================================
@@ -346,33 +442,25 @@ export const SupabaseAuthService = {
             const clean = cleanEmail(email);
             const normalizedRole = normalizeRole(role);
 
-            if (!clean) {
+            if (!EMAIL_PATTERN.test(clean)) {
                 return {
                     success: false,
                     error: 'Ingresa un correo electrónico válido.',
                 };
             }
 
-            console.log(
-                '[Supabase] Registrando:',
-                clean,
-                normalizedRole
-            );
-
-            /**
-             * Primero comprobamos las tablas de Hemly.
-             */
-            const existingProfile =
-                await findProfileByEmail(clean);
-
-            if (existingProfile) {
+            if (!password || password.length < MIN_PASSWORD_LENGTH) {
                 return {
                     success: false,
-                    alreadyRegistered: true,
-                    error:
-                        'Este correo electrónico ya se encuentra registrado en Hemly. Por favor inicia sesión.',
+                    error: `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`,
                 };
             }
+
+            /**
+             * Si el correo ya existe, Supabase lo rechaza y mostramos el
+             * mismo mensaje genérico que para cualquier otro fallo.
+             */
+            await rotateSessionBeforeSignIn();
 
             /**
              * Crear usuario en Supabase Auth.
@@ -394,14 +482,9 @@ export const SupabaseAuthService = {
             });
 
             if (signUpError) {
-                console.warn(
-                    '[Supabase Auth signUp]:',
-                    signUpError.message
-                );
-
                 return {
                     success: false,
-                    error: signUpError.message,
+                    error: toPublicAuthError(signUpError, AuthMessages.register),
                 };
             }
 
@@ -411,8 +494,20 @@ export const SupabaseAuthService = {
             if (!authUser) {
                 return {
                     success: false,
+                    error: AuthMessages.register,
+                };
+            }
+
+            /**
+             * Si en Supabase se activa "Confirmar correo", no hay sesión hasta
+             * que la persona confirme: no la dejamos entrar todavía.
+             */
+            if (!session) {
+                return {
+                    success: false,
+                    needsConfirmation: true,
                     error:
-                        'Supabase no pudo crear el usuario.',
+                        'Te enviamos un correo para confirmar tu cuenta. Después de confirmarla, inicia sesión.',
                 };
             }
 
@@ -522,6 +617,9 @@ export const SupabaseAuthService = {
                  */
             }
 
+            // La contraseña nunca se guarda en el perfil local.
+            const { password: _omitPassword, ...profileExtras } = additionalData;
+
             const completeProfile = {
                 id:
                     tableData?.id ||
@@ -539,7 +637,7 @@ export const SupabaseAuthService = {
                 phone: phone || '',
                 role: normalizedRole,
 
-                ...additionalData,
+                ...profileExtras,
 
                 createdAt:
                     new Date().toISOString(),
@@ -556,16 +654,9 @@ export const SupabaseAuthService = {
             };
 
         } catch (error) {
-            console.error(
-                '[Supabase registerUser]:',
-                error
-            );
-
             return {
                 success: false,
-                error:
-                    error?.message ||
-                    'No se pudo completar el registro.',
+                error: toPublicAuthError(error, AuthMessages.register),
             };
         }
     },
@@ -591,10 +682,7 @@ export const SupabaseAuthService = {
                 };
             }
 
-            console.log(
-                '[Supabase] Login:',
-                clean
-            );
+            await rotateSessionBeforeSignIn();
 
             const {
                 data,
@@ -607,7 +695,7 @@ export const SupabaseAuthService = {
             if (error) {
                 return {
                     success: false,
-                    error: error.message,
+                    error: toPublicAuthError(error, AuthMessages.login),
                 };
             }
 
@@ -616,8 +704,7 @@ export const SupabaseAuthService = {
             if (!authUser) {
                 return {
                     success: false,
-                    error:
-                        'No se pudo obtener el usuario de Supabase.',
+                    error: AuthMessages.login,
                 };
             }
 
@@ -634,7 +721,7 @@ export const SupabaseAuthService = {
              */
             if (!profile) {
                 profile =
-                    await findProfileByEmail(clean);
+                    await findProfileByEmail(clean, authUser.id);
             }
 
             /**
@@ -761,16 +848,9 @@ export const SupabaseAuthService = {
             };
 
         } catch (error) {
-            console.error(
-                '[Supabase loginUser]:',
-                error
-            );
-
             return {
                 success: false,
-                error:
-                    error?.message ||
-                    'No se pudo iniciar sesión.',
+                error: toPublicAuthError(error, AuthMessages.login),
             };
         }
     },
@@ -784,16 +864,18 @@ export const SupabaseAuthService = {
         role = 'customer',
     } = {}) => {
         try {
-            console.log(
+            devLog(
                 '[Supabase Google] Iniciando OAuth...'
             );
+
+            await rotateSessionBeforeSignIn();
 
             const redirectUrl = makeRedirectUri({
                 scheme: 'hemlyapp',
                 path: 'auth/callback',
             });
 
-            console.log(
+            devLog(
                 '[Supabase Google] Redirect:',
                 redirectUrl
             );
@@ -815,31 +897,18 @@ export const SupabaseAuthService = {
                 },
             });
 
-            if (error) {
-                console.error(
-                    '[Supabase Google OAuth Error]:',
-                    error
-                );
-
+            if (error || !data?.url) {
                 return {
                     success: false,
-                    error: error.message,
+                    error: toPublicAuthError(error, AuthMessages.google),
                 };
             }
 
-            if (!data?.url) {
-                return {
-                    success: false,
-                    error:
-                        'Supabase no devolvió la URL de Google.',
-                };
-            }
-
-            console.log(
+            devLog(
                 '[Supabase Google] Abriendo Google...'
             );
 
-            console.log(
+            devLog(
                 '[Supabase Google] Esperando callback:',
                 redirectUrl
             );
@@ -850,7 +919,7 @@ export const SupabaseAuthService = {
                     redirectUrl
                 );
 
-            console.log(
+            devLog(
                 '[Supabase Google] Resultado OAuth:',
                 JSON.stringify(result)
             );
@@ -874,7 +943,7 @@ export const SupabaseAuthService = {
 
             const callbackUrl = result.url;
 
-            console.log(
+            devLog(
                 '[Supabase Google] Callback recibido:',
                 callbackUrl
             );
@@ -899,7 +968,7 @@ export const SupabaseAuthService = {
                 );
 
             if (errorParam) {
-                console.error(
+                devLog(
                     '[Supabase Google] Error OAuth:',
                     errorParam,
                     errorDescription
@@ -907,9 +976,7 @@ export const SupabaseAuthService = {
 
                 return {
                     success: false,
-                    error:
-                        errorDescription ||
-                        errorParam,
+                    error: AuthMessages.google,
                 };
             }
 
@@ -923,7 +990,7 @@ export const SupabaseAuthService = {
              */
 
             if (code) {
-                console.log(
+                devLog(
                     '[Supabase Google] Código OAuth recibido. Intercambiando sesión...'
                 );
 
@@ -936,15 +1003,9 @@ export const SupabaseAuthService = {
                     );
 
                 if (sessionError) {
-                    console.error(
-                        '[Supabase Google] Error exchangeCodeForSession:',
-                        sessionError
-                    );
-
                     return {
                         success: false,
-                        error:
-                            sessionError.message,
+                        error: toPublicAuthError(sessionError, AuthMessages.google),
                     };
                 }
 
@@ -985,7 +1046,7 @@ export const SupabaseAuthService = {
                         accessToken &&
                         refreshToken
                     ) {
-                        console.log(
+                        devLog(
                             '[Supabase Google] Tokens encontrados. Creando sesión...'
                         );
 
@@ -1002,15 +1063,9 @@ export const SupabaseAuthService = {
                             });
 
                         if (tokenError) {
-                            console.error(
-                                '[Supabase Google] Error creando sesión:',
-                                tokenError
-                            );
-
                             return {
                                 success: false,
-                                error:
-                                    tokenError.message,
+                                error: toPublicAuthError(tokenError, AuthMessages.google),
                             };
                         }
 
@@ -1030,7 +1085,7 @@ export const SupabaseAuthService = {
              */
 
             if (!authUser) {
-                console.log(
+                devLog(
                     '[Supabase Google] Consultando sesión actual...'
                 );
 
@@ -1047,18 +1102,13 @@ export const SupabaseAuthService = {
             }
 
             if (!authUser) {
-                console.error(
-                    '[Supabase Google] No se pudo recuperar el usuario.'
-                );
-
                 return {
                     success: false,
-                    error:
-                        'Google autenticó la cuenta, pero Hemly no pudo recuperar la sesión de Supabase.',
+                    error: AuthMessages.google,
                 };
             }
 
-            console.log(
+            devLog(
                 '[Supabase Google] Usuario autenticado:',
                 authUser.email
             );
@@ -1128,7 +1178,8 @@ export const SupabaseAuthService = {
             if (!existingProfile) {
                 existingProfile =
                     await findProfileByEmail(
-                        email
+                        email,
+                        authUser.id
                     );
             }
 
@@ -1139,7 +1190,7 @@ export const SupabaseAuthService = {
              */
 
             if (existingProfile) {
-                console.log(
+                devLog(
                     '[Supabase Google] Usuario existente. Rol:',
                     existingProfile.role
                 );
@@ -1204,7 +1255,7 @@ export const SupabaseAuthService = {
                     normalizedRole
                 );
 
-            console.log(
+            devLog(
                 '[Supabase Google] Usuario nuevo. Rol:',
                 normalizedRole
             );
@@ -1304,16 +1355,9 @@ export const SupabaseAuthService = {
             };
 
         } catch (error) {
-            console.error(
-                '[Supabase loginWithGoogle]:',
-                error
-            );
-
             return {
                 success: false,
-                error:
-                    error?.message ||
-                    'No se pudo completar el inicio de sesión con Google.',
+                error: toPublicAuthError(error, AuthMessages.google),
             };
         }
     },
@@ -1469,7 +1513,7 @@ export const SupabaseAuthService = {
                     ]);
             }
 
-            console.log(
+            devLog(
                 `[Supabase] Perfil sincronizado en ${table}`
             );
 
@@ -1483,288 +1527,166 @@ export const SupabaseAuthService = {
 
     /**
      * ========================================================
-     * RECUPERACIÓN DE CONTRASEÑA - PASO 1
+     * RECUPERACIÓN DE CONTRASEÑA
      * ========================================================
+     *
+     * Paso 1: enviar un código de un solo uso al correo.
+     *
+     * - Solo por correo. Antes se buscaba el correo a partir del teléfono,
+     *   lo que exigía leer las tablas sin sesión y mostraba el correo
+     *   de la cuenta a quien escribiera un teléfono ajeno.
+     * - La respuesta es la misma exista o no la cuenta.
+     * - shouldCreateUser: false: este paso nunca crea cuentas nuevas.
+     * - El código sirve una sola vez y vence según "Email OTP Expiration"
+     *   en Supabase (Authentication → Sign In / Providers → Email).
      */
     sendRecoveryCode: async ({
         input,
     }) => {
+        const email = cleanEmail(input);
+
+        if (!EMAIL_PATTERN.test(email)) {
+            return {
+                success: false,
+                error: 'Escribe el correo con el que te registraste.',
+            };
+        }
+
         try {
-            const cleanInput =
-                (input || '').trim();
-
-            if (!cleanInput) {
-                return {
-                    success: false,
-                    error:
-                        'Por favor ingresa tu correo electrónico registrado.',
-                };
-            }
-
-            let userEmail =
-                cleanInput.includes('@')
-                    ? cleanInput.toLowerCase()
-                    : null;
-
-            /**
-             * Buscar email por teléfono.
-             */
-            if (!userEmail) {
-                try {
-                    const cleanPhone =
-                        cleanInput.replace(
-                            /[^0-9]/g,
-                            ''
-                        );
-
-                    const {
-                        data: modista,
-                    } =
-                        await supabase
-                            .from('modistas')
-                            .select('email')
-                            .eq(
-                                'telefono',
-                                cleanPhone
-                            )
-                            .maybeSingle();
-
-                    const {
-                        data: cliente,
-                    } =
-                        await supabase
-                            .from('clientes')
-                            .select('email')
-                            .eq(
-                                'telefono',
-                                cleanPhone
-                            )
-                            .maybeSingle();
-
-                    userEmail =
-                        modista?.email ||
-                        cliente?.email;
-                } catch (error) {
-                    console.warn(
-                        '[Supabase] Error buscando teléfono:',
-                        error.message
-                    );
-                }
-            }
-
-            if (!userEmail) {
-                return {
-                    success: false,
-                    error:
-                        'Por favor ingresa una dirección de correo electrónico válida asociada a tu cuenta.',
-                };
-            }
-
-            console.log(
-                '[Supabase] Enviando OTP a:',
-                userEmail
-            );
-
-            const otpResult =
+            const { error } =
                 await supabase.auth.signInWithOtp({
-                    email: userEmail,
+                    email,
+                    options: {
+                        shouldCreateUser: false,
+                    },
                 });
 
-            if (otpResult?.error) {
-                console.warn(
-                    '[Supabase OTP]:',
-                    otpResult.error.message
-                );
-
+            if (error && (isRateLimitError(error) || isNetworkError(error))) {
                 return {
                     success: false,
-                    error:
-                        otpResult.error.message,
+                    error: toPublicAuthError(error),
                 };
             }
+
+            // Cualquier otro error (p. ej. el correo no existe) se oculta.
+            devLog('[Supabase] sendRecoveryCode:', error?.message || 'ok');
 
             return {
                 success: true,
                 method: 'email',
-                destination:
-                    userEmail,
-                email:
-                    userEmail,
-                message:
-                    `Hemos enviado el código de verificación de 6 dígitos a tu correo electrónico ${userEmail}.`,
+                destination: email,
+                email,
+                message: AuthMessages.recoverySent,
             };
 
         } catch (error) {
-            console.error(
-                '[Supabase sendRecoveryCode]:',
-                error
-            );
-
             return {
                 success: false,
-                error:
-                    error?.message ||
-                    'No se pudo enviar el código.',
+                error: toPublicAuthError(error),
             };
         }
     },
 
     /**
-     * ========================================================
-     * RECUPERACIÓN - PASO 2
-     * ========================================================
+     * Paso 2: verificar el código. Supabase lo invalida al usarlo.
+     * Abre una sesión temporal solo para poder cambiar la contraseña
+     * (AuthContext no deja entrar a la app mientras dura la recuperación).
      */
     verifyRecoveryCode: async ({
         destination,
         token,
-        method,
     }) => {
+        const code = (token || '').replace(/\D/g, '');
+
+        if (code.length < 6) {
+            return {
+                success: false,
+                error: 'Escribe los 6 dígitos del código.',
+            };
+        }
+
         try {
-            const cleanToken =
-                (token || '').trim();
+            const { data, error } =
+                await supabase.auth.verifyOtp({
+                    email: cleanEmail(destination),
+                    token: code,
+                    type: 'email',
+                });
 
-            if (
-                !cleanToken ||
-                cleanToken.length < 6
-            ) {
+            if (error || !data?.session) {
                 return {
                     success: false,
-                    error:
-                        'Por favor ingresa el código de 6 dígitos completo.',
-                };
-            }
-
-            let verifyResult;
-
-            if (method === 'sms') {
-                verifyResult =
-                    await supabase.auth.verifyOtp({
-                        phone:
-                            destination,
-
-                        token:
-                            cleanToken,
-
-                        type:
-                            'sms',
-                    });
-            } else {
-                verifyResult =
-                    await supabase.auth.verifyOtp({
-                        email:
-                            destination,
-
-                        token:
-                            cleanToken,
-
-                        type:
-                            'recovery',
-                    });
-
-                if (
-                    verifyResult.error
-                ) {
-                    verifyResult =
-                        await supabase.auth.verifyOtp({
-                            email:
-                                destination,
-
-                            token:
-                                cleanToken,
-
-                            type:
-                                'email',
-                        });
-                }
-            }
-
-            if (
-                verifyResult?.error
-            ) {
-                return {
-                    success: false,
-                    error:
-                        'El código de 6 dígitos es incorrecto o ha caducado.',
+                    error: isRateLimitError(error) || isNetworkError(error)
+                        ? toPublicAuthError(error)
+                        : AuthMessages.recoveryCode,
                 };
             }
 
             return {
                 success: true,
-                session:
-                    verifyResult.data
-                        ?.session,
             };
 
         } catch (error) {
-            console.error(
-                '[Supabase verifyRecoveryCode]:',
-                error
-            );
-
             return {
                 success: false,
-                error:
-                    error?.message ||
-                    'No se pudo verificar el código.',
+                error: toPublicAuthError(error, AuthMessages.recoveryCode),
             };
         }
     },
 
     /**
-     * ========================================================
-     * RECUPERACIÓN - PASO 3
-     * ========================================================
+     * Paso 3: guardar la contraseña nueva y cerrar TODAS las sesiones
+     * de la cuenta (incluida la temporal), para que quien tuviera la
+     * contraseña anterior quede fuera. Después se inicia sesión de nuevo.
      */
     updateAccountPassword: async ({
         newPassword,
     }) => {
-        try {
-            if (
-                !newPassword ||
-                newPassword.length < 6
-            ) {
-                return {
-                    success: false,
-                    error:
-                        'La nueva contraseña debe tener al menos 6 caracteres.',
-                };
-            }
+        if (
+            !newPassword ||
+            newPassword.length < MIN_PASSWORD_LENGTH
+        ) {
+            return {
+                success: false,
+                error: `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`,
+            };
+        }
 
-            const {
-                data,
-                error,
-            } =
+        try {
+            const { error } =
                 await supabase.auth.updateUser({
-                    password:
-                        newPassword,
+                    password: newPassword,
                 });
 
             if (error) {
                 return {
                     success: false,
-                    error:
-                        error.message,
+                    error: toPublicAuthError(error, AuthMessages.passwordUpdate),
                 };
             }
 
+            await signOutOnServer('global');
+
             return {
                 success: true,
-                user:
-                    data?.user,
             };
 
         } catch (error) {
-            console.error(
-                '[Supabase updateAccountPassword]:',
-                error
-            );
-
             return {
                 success: false,
-                error:
-                    error?.message ||
-                    'No se pudo actualizar la contraseña.',
+                error: toPublicAuthError(error, AuthMessages.passwordUpdate),
             };
+        }
+    },
+
+    /**
+     * Si la persona abandona la recuperación después del paso 2,
+     * se cierra la sesión temporal.
+     */
+    cancelRecovery: async () => {
+        const { data } = await supabase.auth.getSession();
+        if (data?.session) {
+            await signOutOnServer('local');
         }
     },
 
@@ -1784,8 +1706,7 @@ export const SupabaseAuthService = {
             if (error) {
                 return {
                     success: false,
-                    error:
-                        error.message,
+                    error: AuthMessages.generic,
                 };
             }
 
@@ -1795,55 +1716,30 @@ export const SupabaseAuthService = {
                     data?.session || null,
             };
 
-        } catch (error) {
+        } catch {
             return {
                 success: false,
-                error:
-                    error?.message ||
-                    'No se pudo obtener la sesión.',
+                error: AuthMessages.generic,
             };
         }
     },
 
     /**
      * ========================================================
-     * CERRAR SESIÓN SUPABASE
+     * CERRAR SESIÓN (en el servidor)
      * ========================================================
+     *
+     * Revoca en Supabase la sesión de este dispositivo. Los datos
+     * locales se limpian en AuthContext.logout.
      */
     logout: async () => {
-        try {
-            const {
-                error,
-            } =
-                await supabase.auth.signOut();
+        const result = await signOutOnServer('local');
 
-            if (error) {
-                return {
-                    success: false,
-                    error:
-                        error.message,
-                };
-            }
+        await AsyncStorage.multiRemove([
+            '@auth_user',
+            '@hemly_seamstress_profile',
+        ]);
 
-            await AsyncStorage.removeItem(
-                '@auth_user'
-            );
-
-            await AsyncStorage.removeItem(
-                '@hemly_seamstress_profile'
-            );
-
-            return {
-                success: true,
-            };
-
-        } catch (error) {
-            return {
-                success: false,
-                error:
-                    error?.message ||
-                    'No se pudo cerrar sesión.',
-            };
-        }
+        return result;
     },
 };

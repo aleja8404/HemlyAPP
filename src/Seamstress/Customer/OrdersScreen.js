@@ -9,7 +9,7 @@ import {
     RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../../components/Icon';
 import { useFocusEffect } from '@react-navigation/native';
 import { Colors } from '../../constants/Colors';
 import { useAuth } from '../../context/AuthContext';
@@ -49,13 +49,13 @@ const OrdersScreen = ({ navigation }) => {
         switch (status) {
             case 'Completado':
             case 'Entregado':
-                return '#10B981';
+                return Colors.success;
             case 'En progreso':
             case 'Confección lista':
-                return '#F59E0B';
+                return Colors.warning;
             case 'Pendiente':
             default:
-                return '#64748B';
+                return Colors.textSecondary;
         }
     };
 
@@ -233,8 +233,10 @@ const styles = StyleSheet.create({
         borderBottomColor: Colors.border,
     },
     headerTitle: {
+
+        fontWeight: '700',
         fontSize: 24,
-        fontWeight: 'bold',
+
         color: Colors.text,
     },
     tabContainer: {
@@ -283,7 +285,7 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.08,
         shadowRadius: 4,
         borderWidth: 1,
-        borderColor: '#F1F5F9',
+        borderColor: Colors.background,
     },
     orderHeader: {
         flexDirection: 'row',
@@ -309,7 +311,7 @@ const styles = StyleSheet.create({
     orderStatus: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F8FAFC',
+        backgroundColor: Colors.background,
         paddingHorizontal: 8,
         paddingVertical: 4,
         borderRadius: 8,
@@ -334,7 +336,7 @@ const styles = StyleSheet.create({
         marginBottom: 12,
         paddingTop: 8,
         borderTopWidth: 1,
-        borderTopColor: '#F1F5F9',
+        borderTopColor: Colors.background,
     },
     metaItem: {
         flexDirection: 'row',
@@ -366,7 +368,7 @@ const styles = StyleSheet.create({
     },
     progressBar: {
         height: 6,
-        backgroundColor: '#E2E8F0',
+        backgroundColor: Colors.border,
         borderRadius: 3,
         overflow: 'hidden',
     },
@@ -384,14 +386,16 @@ const styles = StyleSheet.create({
         width: 72,
         height: 72,
         borderRadius: 36,
-        backgroundColor: '#EEF2FF',
+        backgroundColor: Colors.primarySoft,
         justifyContent: 'center',
         alignItems: 'center',
         marginBottom: 16,
     },
     emptyTitle: {
+
+        fontWeight: '700',
         fontSize: 18,
-        fontWeight: 'bold',
+
         color: Colors.text,
         marginBottom: 8,
         textAlign: 'center',

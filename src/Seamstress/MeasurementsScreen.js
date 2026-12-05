@@ -2,7 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
 import { Colors } from '../constants/Colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../components/Icon';
 import { useFocusEffect } from '@react-navigation/native';
 import { MeasurementService } from '../services/MeasurementService';
 import { ClientService } from '../services/ClientService';
@@ -129,7 +129,7 @@ const MeasurementsScreen = ({ navigation, route }) => {
     return (
         <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <View style={styles.header}>
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver"
                     style={styles.backButton}
                     onPress={() => navigation.goBack()}
                 >
@@ -138,7 +138,7 @@ const MeasurementsScreen = ({ navigation, route }) => {
 
                 <Text style={styles.title}>Historial de Medidas</Text>
 
-                <TouchableOpacity
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Agregar"
                     style={styles.addButton}
                     onPress={() => navigation.navigate('AddMeasurement', { clientId, onGoBack: loadData })}
                 >
@@ -203,8 +203,8 @@ const styles = StyleSheet.create({
         borderRadius: 20,
     },
     title: {
+        fontWeight: '700',
         fontSize: 18,
-        fontWeight: 'bold',
         color: Colors.text,
     },
     addButton: {
@@ -245,7 +245,7 @@ const styles = StyleSheet.create({
         alignItems: 'flex-start',
         marginBottom: 12,
         borderBottomWidth: 1,
-        borderBottomColor: '#F5F5F5',
+        borderBottomColor: Colors.background,
         paddingBottom: 10,
     },
     clientName: {
@@ -255,7 +255,7 @@ const styles = StyleSheet.create({
     },
     garmentBadge: {
         alignSelf: 'flex-start',
-        backgroundColor: '#F0EBF8',
+        backgroundColor: Colors.primarySoft,
         paddingHorizontal: 8,
         paddingVertical: 3,
         borderRadius: 10,
@@ -269,7 +269,7 @@ const styles = StyleSheet.create({
     date: {
         fontSize: 12,
         color: Colors.textSecondary,
-        backgroundColor: '#F5F5F7',
+        backgroundColor: Colors.background,
         paddingHorizontal: 8,
         paddingVertical: 4,
         borderRadius: 6,
@@ -284,7 +284,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        backgroundColor: '#F9F9FB',
+        backgroundColor: Colors.background,
         paddingHorizontal: 10,
         paddingVertical: 8,
         borderRadius: 8,
@@ -302,15 +302,15 @@ const styles = StyleSheet.create({
     notesContainer: {
         marginTop: 6,
         padding: 10,
-        backgroundColor: '#FFFDE7',
+        backgroundColor: Colors.warningSoft,
         borderRadius: 8,
         borderWidth: 1,
-        borderColor: '#FFF59D',
+        borderColor: Colors.warningSoft,
     },
     notesLabel: {
         fontSize: 11,
         fontWeight: 'bold',
-        color: '#F57F17',
+        color: Colors.warning,
         marginBottom: 2,
     },
     notesText: {

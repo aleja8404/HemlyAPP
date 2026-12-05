@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator } from 'react-native';
+import { Alert } from '../../utils/Alert';
 import { Colors } from '../../constants/Colors';
 import { useAuth } from '../../context/AuthContext';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../../components/Icon';
 import { SupabaseAuthService } from '../../services/supabaseClient';
 
 const LoginScreen = ({ navigation, route }) => {
@@ -74,7 +75,7 @@ const LoginScreen = ({ navigation, route }) => {
                 style={{ flex: 1 }}
             >
                 <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver"
                         onPress={() => {
                             if (navigation.canGoBack()) {
                                 navigation.goBack();
@@ -118,7 +119,7 @@ const LoginScreen = ({ navigation, route }) => {
 
                         <View style={styles.inputContainer}>
                             <Ionicons name="mail-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                            <TextInput
+                            <TextInput accessibilityLabel="Correo electrónico"
                                 style={styles.input}
                                 placeholder="Correo electrónico"
                                 value={email}
@@ -128,6 +129,8 @@ const LoginScreen = ({ navigation, route }) => {
                             />
                             <TouchableOpacity
                                 style={styles.atButton}
+                                accessibilityRole="button"
+                                accessibilityLabel="Escribir arroba"
                                 onPress={() => setEmail((prev) => prev + '@')}
                                 activeOpacity={0.7}
                             >
@@ -152,7 +155,7 @@ const LoginScreen = ({ navigation, route }) => {
 
                         <View style={styles.inputContainer}>
                             <Ionicons name="lock-closed-outline" size={20} color={Colors.textSecondary} style={styles.inputIcon} />
-                            <TextInput
+                            <TextInput accessibilityLabel="Contraseña"
                                 style={styles.input}
                                 placeholder="Contraseña"
                                 value={password}
@@ -211,8 +214,10 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     title: {
+
+        fontWeight: '700',
         fontSize: 26,
-        fontWeight: 'bold',
+
         color: Colors.text,
         marginBottom: 6,
     },
@@ -229,7 +234,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         backgroundColor: '#FFFFFF',
         borderWidth: 1.5,
-        borderColor: '#E2E8F0',
+        borderColor: Colors.border,
         borderRadius: 14,
         paddingVertical: 14,
         paddingHorizontal: 16,
@@ -241,7 +246,7 @@ const styles = StyleSheet.create({
         shadowRadius: 3,
     },
     googleButtonText: {
-        color: '#1E293B',
+        color: Colors.text,
         fontSize: 15,
         fontWeight: '700',
     },
@@ -256,7 +261,7 @@ const styles = StyleSheet.create({
     dividerLine: {
         flex: 1,
         height: 1,
-        backgroundColor: '#E2E8F0',
+        backgroundColor: Colors.border,
     },
     dividerText: {
         marginHorizontal: 12,
@@ -272,7 +277,7 @@ const styles = StyleSheet.create({
         paddingVertical: 14,
         marginBottom: 16,
         borderWidth: 1,
-        borderColor: '#E8E8E8',
+        borderColor: Colors.border,
         elevation: 1,
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 1 },
@@ -288,20 +293,20 @@ const styles = StyleSheet.create({
         color: Colors.text,
     },
     atButton: {
-        backgroundColor: '#EEF2FF',
+        backgroundColor: Colors.primarySoft,
         paddingHorizontal: 12,
         paddingVertical: 6,
         borderRadius: 8,
         justifyContent: 'center',
         alignItems: 'center',
         borderWidth: 1,
-        borderColor: '#C7D2FE',
+        borderColor: Colors.primaryMuted,
         marginLeft: 6,
     },
     atButtonText: {
         fontSize: 16,
         fontWeight: 'bold',
-        color: '#3B2896',
+        color: Colors.primary,
     },
     quickChipsRow: {
         flexDirection: 'row',
@@ -310,17 +315,17 @@ const styles = StyleSheet.create({
         marginTop: -6,
     },
     quickChip: {
-        backgroundColor: '#F1F5F9',
+        backgroundColor: Colors.background,
         paddingHorizontal: 12,
         paddingVertical: 6,
         borderRadius: 20,
         borderWidth: 1,
-        borderColor: '#E2E8F0',
+        borderColor: Colors.border,
     },
     quickChipText: {
         fontSize: 12,
         fontWeight: '600',
-        color: '#475569',
+        color: Colors.textSecondary,
     },
     forgotPasswordBtn: {
         alignSelf: 'flex-end',
@@ -329,19 +334,19 @@ const styles = StyleSheet.create({
         paddingVertical: 4,
     },
     forgotPasswordText: {
-        color: '#3B2896',
+        color: Colors.primary,
         fontSize: 13,
         fontWeight: '600',
     },
     loginButton: {
-        backgroundColor: '#3B2896',
+        backgroundColor: Colors.primary,
         borderRadius: 14,
         paddingVertical: 16,
         alignItems: 'center',
         marginTop: 6,
         marginBottom: 16,
         elevation: 2,
-        shadowColor: '#3B2896',
+        shadowColor: Colors.primary,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.25,
         shadowRadius: 4,
@@ -360,7 +365,7 @@ const styles = StyleSheet.create({
         fontSize: 14,
     },
     linkBold: {
-        color: '#3B2896',
+        color: Colors.primary,
         fontWeight: 'bold',
     },
 });

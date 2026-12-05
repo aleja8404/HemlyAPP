@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../../../components/Icon';
 import { Colors } from '../../../constants/Colors';
 
 const StatCard = ({ title, value, subtitle, icon, color, trend, size = 'medium' }) => {

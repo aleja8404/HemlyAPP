@@ -2,9 +2,12 @@ import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, TextInput } from 'react-native';
 import { Colors } from '../constants/Colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../components/Icon';
 import { useFocusEffect } from '@react-navigation/native';
 import { PaymentService } from '../services/PaymentService';
+import ScreenHeader from '../components/ScreenHeader';
+import HeaderSearch from '../components/HeaderSearch';
+import PressableScale from '../components/PressableScale';
 
 const SeamstressPaymentsScreen = ({ navigation }) => {
     const [payments, setPayments] = useState([]);
@@ -47,13 +50,23 @@ const SeamstressPaymentsScreen = ({ navigation }) => {
         const isPaid = item.status === 'Pagado' || pending === 0;
         const isPartial = item.status === 'Con Adelanto' || (advance > 0 && pending > 0);
 
+        const tone = isPaid
+            ? { icon: 'checkmark', solid: Colors.success, soft: Colors.successSoft }
+            : isPartial
+                ? { icon: 'time-outline', solid: Colors.warning, soft: Colors.warningSoft }
+                : { icon: 'alert', solid: Colors.error, soft: Colors.errorSoft };
+
         return (
-            <TouchableOpacity
+            <PressableScale
                 style={styles.card}
-                activeOpacity={0.7}
+                scaleTo={0.98}
+                accessibilityLabel={`${item.clientName || 'Cliente'}, ${isPaid ? 'pagado' : isPartial ? 'con adelanto' : 'pendiente'}, total ${total}`}
                 onPress={() => navigation.navigate('AddPayment', { paymentToEdit: item, onGoBack: loadData })}
             >
                 <View style={styles.cardHeader}>
+                    <View style={[styles.statusIcon, { backgroundColor: tone.soft }]}>
+                        <Ionicons name={tone.icon} size={18} color={tone.solid} />
+                    </View>
                     <View style={styles.cardHeaderLeft}>
                         <Text style={styles.clientName}>{item.clientName || 'Cliente'}</Text>
                         <Text style={styles.note} numberOfLines={1}>{item.note || 'Sin concepto'}</Text>
@@ -67,7 +80,7 @@ const SeamstressPaymentsScreen = ({ navigation }) => {
                         isPaid ? styles.badgeTextSuccess :
                             isPartial ? styles.badgeTextWarning : styles.badgeTextPending
                         ]}>
-                            {isPaid ? 'PAGADO COMPLETO' : isPartial ? 'CON ADELANTO' : 'PENDIENTE'}
+                            {isPaid ? 'Pagado' : isPartial ? 'Con adelanto' : 'Pendiente'}
                         </Text>
                     </View>
                 </View>
@@ -75,74 +88,54 @@ const SeamstressPaymentsScreen = ({ navigation }) => {
                 {/* Grid de importes */}
                 <View style={styles.amountsRow}>
                     <View style={styles.amountBox}>
-                        <Text style={styles.amountBoxLabel}>Valor Total</Text>
+                        <Text style={styles.amountBoxLabel}>Total</Text>
                         <Text style={styles.amountBoxValue}>${total.toLocaleString('es-CO')}</Text>
                     </View>
                     <View style={styles.amountBox}>
                         <Text style={styles.amountBoxLabel}>Abonado</Text>
-                        <Text style={[styles.amountBoxValue, { color: '#388E3C' }]}>${advance.toLocaleString('es-CO')}</Text>
+                        <Text style={[styles.amountBoxValue, { color: Colors.success }]}>${advance.toLocaleString('es-CO')}</Text>
                     </View>
                     <View style={styles.amountBox}>
                         <Text style={styles.amountBoxLabel}>Pendiente</Text>
-                        <Text style={[styles.amountBoxValue, { color: pending > 0 ? '#D32F2F' : Colors.textSecondary }]}>
+                        <Text style={[styles.amountBoxValue, { color: pending > 0 ? Colors.error : Colors.textSecondary }]}>
                             ${pending.toLocaleString('es-CO')}
                         </Text>
                     </View>
                 </View>
-
-                <View style={styles.editHint}>
-                    <Ionicons name="create-outline" size={14} color={Colors.primary} style={{ marginRight: 4 }} />
-                    <Text style={styles.editHintText}>Toca para ver detalle o modificar</Text>
-                </View>
-            </TouchableOpacity>
+            </PressableScale>
         );
     };
 
     return (
-        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-            <View style={styles.header}>
-                <View>
-                    <Text style={styles.title}>Pagos y Finanzas</Text>
-                    <Text style={styles.subtitle}>Toca un registro para editar o ver detalle</Text>
+        <SafeAreaView style={styles.container} edges={['left', 'right']}>
+            <ScreenHeader
+                title="Pagos"
+                subtitle="Toca un pago para verlo o editarlo"
+                action={{ icon: 'add', label: 'Registrar pago', onPress: () => navigation.navigate('AddPayment', { onGoBack: loadData }) }}
+            >
+                <View style={styles.heroStats}>
+                    <View style={styles.heroStat}>
+                        <View style={styles.heroStatLabelRow}>
+                            <View style={[styles.heroDot, { backgroundColor: Colors.onPrimary }]} />
+                            <Text style={styles.heroStatLabel}>Cobrado</Text>
+                        </View>
+                        <Text style={styles.heroStatValue}>${(stats.totalIncome || 0).toLocaleString('es-CO')}</Text>
+                    </View>
+                    <View style={styles.heroDivider} />
+                    <View style={styles.heroStat}>
+                        <View style={styles.heroStatLabelRow}>
+                            <View style={[styles.heroDot, { backgroundColor: Colors.accent }]} />
+                            <Text style={styles.heroStatLabel}>Por cobrar</Text>
+                        </View>
+                        <Text style={styles.heroStatValue}>${(stats.pendingBalance || 0).toLocaleString('es-CO')}</Text>
+                    </View>
                 </View>
-                <TouchableOpacity
-                    style={styles.addButton}
-                    onPress={() => navigation.navigate('AddPayment', { onGoBack: loadData })}
-                >
-                    <Ionicons name="add" size={24} color={Colors.surface} />
-                </TouchableOpacity>
-            </View>
-
-            {/* Barra de búsqueda por cliente o concepto */}
-            <View style={styles.searchContainer}>
-                <Ionicons name="search" size={20} color={Colors.textSecondary} style={styles.searchIcon} />
-                <TextInput
-                    style={styles.searchInput}
-                    placeholder="Buscar cliente o concepto..."
-                    placeholderTextColor={Colors.textSecondary}
+                <HeaderSearch
                     value={searchQuery}
                     onChangeText={setSearchQuery}
+                    placeholder="Buscar cliente o concepto"
                 />
-                {searchQuery !== '' && (
-                    <TouchableOpacity onPress={() => setSearchQuery('')}>
-                        <Ionicons name="close-circle" size={18} color={Colors.textSecondary} />
-                    </TouchableOpacity>
-                )}
-            </View>
-
-            {/* Tarjetas de Estadísticas */}
-            <View style={styles.statsContainer}>
-                <View style={styles.statCard}>
-                    <Text style={styles.statLabel}>Ingresos Recaudados</Text>
-                    <Text style={styles.statValue}>${stats.totalIncome.toLocaleString('es-CO')}</Text>
-                </View>
-                <View style={styles.statCard}>
-                    <Text style={styles.statLabel}>Por Cobrar</Text>
-                    <Text style={[styles.statValue, { color: '#D32F2F' }]}>
-                        ${(stats.pendingBalance || 0).toLocaleString('es-CO')}
-                    </Text>
-                </View>
-            </View>
+            </ScreenHeader>
 
             <FlatList
                 data={filteredPayments}
@@ -177,8 +170,8 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     title: {
+        fontWeight: '700',
         fontSize: 24,
-        fontWeight: 'bold',
         color: Colors.text,
     },
     subtitle: {
@@ -243,24 +236,73 @@ const styles = StyleSheet.create({
         fontWeight: 'bold',
         color: Colors.primary,
     },
+    heroStats: {
+        flexDirection: 'row',
+        backgroundColor: 'rgba(255,255,255,0.10)',
+        borderRadius: 16,
+        paddingVertical: 14,
+        paddingHorizontal: 16,
+        marginBottom: 14,
+    },
+    heroStat: {
+        flex: 1,
+    },
+    heroStatLabelRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginBottom: 4,
+    },
+    heroDot: {
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        marginRight: 6,
+    },
+    heroStatLabel: {
+        fontSize: 13,
+        color: Colors.onHeroMuted,
+        fontWeight: '600',
+    },
+    heroStatValue: {
+        fontSize: 22,
+        fontWeight: '700',
+        color: Colors.onPrimary,
+        fontVariant: ['tabular-nums'],
+    },
+    heroDivider: {
+        width: 1,
+        backgroundColor: 'rgba(255,255,255,0.18)',
+        marginHorizontal: 14,
+    },
     listContent: {
         paddingHorizontal: 20,
+        paddingTop: 18,
         paddingBottom: 30,
     },
     card: {
         backgroundColor: Colors.surface,
         padding: 16,
-        borderRadius: 14,
-        marginBottom: 14,
+        borderRadius: 18,
+        marginBottom: 12,
+        shadowColor: Colors.primary,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 10,
         elevation: 2,
-        borderWidth: 1,
-        borderColor: Colors.border,
     },
     cardHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        alignItems: 'flex-start',
+        alignItems: 'center',
         marginBottom: 12,
+    },
+    statusIcon: {
+        width: 38,
+        height: 38,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginRight: 12,
     },
     cardHeaderLeft: {
         flex: 1,
@@ -281,23 +323,22 @@ const styles = StyleSheet.create({
         paddingVertical: 4,
         borderRadius: 12,
     },
-    badgeSuccess: { backgroundColor: '#E8F5E9' },
-    badgeWarning: { backgroundColor: '#FFF8E1' },
-    badgePending: { backgroundColor: '#FFEBEE' },
+    badgeSuccess: { backgroundColor: Colors.successSoft },
+    badgeWarning: { backgroundColor: Colors.warningSoft },
+    badgePending: { backgroundColor: Colors.errorSoft },
     badgeText: {
-        fontSize: 10,
-        fontWeight: 'bold',
+        fontSize: 12,
+        fontWeight: '700',
     },
-    badgeTextSuccess: { color: '#2E7D32' },
-    badgeTextWarning: { color: '#F57F17' },
-    badgeTextPending: { color: '#C62828' },
+    badgeTextSuccess: { color: Colors.success },
+    badgeTextWarning: { color: Colors.warning },
+    badgeTextPending: { color: Colors.error },
     amountsRow: {
         flexDirection: 'row',
-        backgroundColor: '#F9F9FC',
-        borderRadius: 10,
+        backgroundColor: Colors.background,
+        borderRadius: 12,
         padding: 10,
         justifyContent: 'space-between',
-        marginBottom: 10,
     },
     amountBox: {
         alignItems: 'center',

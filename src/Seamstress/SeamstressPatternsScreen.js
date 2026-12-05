@@ -2,9 +2,12 @@ import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, Image, RefreshControl } from 'react-native';
 import { Colors } from '../constants/Colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../components/Icon';
 import { useFocusEffect } from '@react-navigation/native';
 import { PatternService } from '../services/PatternService';
+import ScreenHeader from '../components/ScreenHeader';
+import HeaderSearch from '../components/HeaderSearch';
+import PressableScale from '../components/PressableScale';
 
 const SeamstressPatternsScreen = ({ navigation }) => {
     const [patterns, setPatterns] = useState([]);
@@ -50,46 +53,53 @@ const SeamstressPatternsScreen = ({ navigation }) => {
     };
 
     const renderItem = ({ item }) => (
-        <TouchableOpacity style={styles.card} onPress={() => { /* Detalle */ }}>
+        <View style={styles.card}>
             {item.imageUri ? (
                 <Image source={{ uri: item.imageUri }} style={styles.cardImage} />
             ) : (
                 <View style={[styles.cardImage, styles.placeholderImage]}>
-                    <Ionicons name="cut-outline" size={32} color={Colors.surface} />
+                    <Ionicons name="cut-outline" size={30} color={Colors.primary} />
                 </View>
             )}
             <View style={styles.cardContent}>
                 <Text style={styles.name}>{item.name}</Text>
-                <Text style={styles.type}>{item.type}</Text>
+                {!!item.type && (
+                    <View style={styles.typeChip}>
+                        <Text style={styles.type}>{item.type}</Text>
+                    </View>
+                )}
                 <Text style={styles.materials} numberOfLines={2}>
                     {item.materials || 'Sin materiales especificados'}
                 </Text>
             </View>
-        </TouchableOpacity>
+        </View>
     );
 
     return (
-        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-            <View style={styles.header}>
-                <Text style={styles.title}>Biblioteca de Patrones</Text>
-                <TouchableOpacity
-                    style={styles.addButton}
-                    onPress={() => navigation.navigate('AddPattern', { onGoBack: loadPatterns })}
-                >
-                    <Ionicons name="add" size={24} color={Colors.surface} />
-                </TouchableOpacity>
-            </View>
+        <SafeAreaView style={styles.container} edges={['left', 'right']}>
+            <ScreenHeader
+                title="Moldes"
+                subtitle={patterns.length ? `${patterns.length} guardados` : 'Tu biblioteca de moldes'}
+                action={{ icon: 'add', label: 'Agregar molde', onPress: () => navigation.navigate('AddPattern', { onGoBack: loadPatterns }) }}
+            >
+                <HeaderSearch value={search} onChangeText={handleSearch} placeholder="Buscar moldes" />
+            </ScreenHeader>
 
-            <View style={styles.searchContainer}>
-                <Ionicons name="search" size={20} color={Colors.textSecondary} style={styles.searchIcon} />
-                <TextInput
-                    style={styles.searchInput}
-                    placeholder="Buscar patrones o moldes..."
-                    value={search}
-                    onChangeText={handleSearch}
-                    placeholderTextColor={Colors.textSecondary}
-                />
-            </View>
+            <PressableScale
+                containerStyle={styles.fabricLinkWrap}
+                style={styles.fabricLink}
+                onPress={() => navigation.navigate('FabricAI')}
+                accessibilityLabel="Identificar una tela con una foto"
+            >
+                <View style={styles.fabricIcon}>
+                    <Ionicons name="sparkles" size={20} color={Colors.onPrimary} />
+                </View>
+                <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.fabricLinkTitle}>Identificar una tela</Text>
+                    <Text style={styles.fabricLinkText}>Toma una foto y te decimos qué tela es y cómo cuidarla.</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={Colors.accent} />
+            </PressableScale>
 
             <FlatList
                 data={filteredPatterns}
@@ -101,17 +111,17 @@ const SeamstressPatternsScreen = ({ navigation }) => {
                     <View style={styles.emptyContainer}>
                         <Ionicons name="folder-open-outline" size={64} color={Colors.border} />
                         <Text style={styles.emptyTitle}>
-                            {search ? 'No se encontraron patrones' : 'No hay patrones guardados'}
+                            {search ? 'Ningún molde coincide con tu búsqueda' : 'Aún no tienes moldes guardados'}
                         </Text>
                         <Text style={styles.emptySubtitle}>
-                            Crea y guarda patrones con medidas y fotos para tus confecciones.
+                            Guarda tus moldes con medidas, materiales y fotos para tenerlos a mano en cada confección.
                         </Text>
                         <TouchableOpacity
                             style={styles.emptyButton}
                             onPress={() => navigation.navigate('AddPattern', { onGoBack: loadPatterns })}
                         >
                             <Ionicons name="add" size={20} color={Colors.surface} style={{ marginRight: 6 }} />
-                            <Text style={styles.emptyButtonText}>Nuevo Patrón</Text>
+                            <Text style={styles.emptyButtonText}>Nuevo molde</Text>
                         </TouchableOpacity>
                     </View>
                 }
@@ -136,8 +146,9 @@ const styles = StyleSheet.create({
         borderBottomColor: Colors.border,
     },
     title: {
+
+        fontWeight: '700',
         fontSize: 20,
-        fontWeight: 'bold',
         color: Colors.text,
     },
     addButton: {
@@ -149,6 +160,38 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         elevation: 3,
     },
+    fabricLinkWrap: {
+        marginHorizontal: 16,
+        marginTop: 18,
+        marginBottom: 6,
+    },
+    fabricLink: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: Colors.accentSoft,
+        paddingVertical: 14,
+        paddingHorizontal: 14,
+        borderRadius: 18,
+    },
+    fabricIcon: {
+        width: 40,
+        height: 40,
+        borderRadius: 12,
+        backgroundColor: Colors.accent,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    fabricLinkTitle: {
+        fontSize: 15,
+        fontWeight: '700',
+        color: Colors.text,
+    },
+    fabricLinkText: {
+        fontSize: 13,
+        lineHeight: 18,
+        color: Colors.textSecondary,
+        marginTop: 2,
+    },
     searchContainer: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -159,7 +202,7 @@ const styles = StyleSheet.create({
         borderRadius: 12,
         height: 46,
         borderWidth: 1,
-        borderColor: '#EFEFEF',
+        borderColor: Colors.border,
     },
     searchIcon: {
         marginRight: 8,
@@ -171,6 +214,7 @@ const styles = StyleSheet.create({
     },
     listContent: {
         paddingHorizontal: 16,
+        paddingTop: 12,
         paddingBottom: 20,
     },
     card: {
@@ -184,19 +228,27 @@ const styles = StyleSheet.create({
         shadowOffset: { width: 0, height: 1 },
         shadowOpacity: 0.08,
         shadowRadius: 3,
-        height: 100,
+        minHeight: 100,
         borderWidth: 1,
-        borderColor: '#F0F0F0',
+        borderColor: Colors.background,
     },
     cardImage: {
         width: 90,
         height: '100%',
-        backgroundColor: '#E0E0E0',
+        backgroundColor: Colors.border,
     },
     placeholderImage: {
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: Colors.primary,
+        backgroundColor: Colors.primarySoft,
+    },
+    typeChip: {
+        alignSelf: 'flex-start',
+        backgroundColor: Colors.primarySoft,
+        borderRadius: 8,
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        marginVertical: 4,
     },
     cardContent: {
         flex: 1,
@@ -210,10 +262,9 @@ const styles = StyleSheet.create({
         marginBottom: 2,
     },
     type: {
-        fontSize: 13,
-        fontWeight: '600',
+        fontSize: 12,
+        fontWeight: '700',
         color: Colors.primary,
-        marginBottom: 4,
     },
     materials: {
         fontSize: 12,

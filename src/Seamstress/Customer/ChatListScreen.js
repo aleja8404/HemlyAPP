@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../../components/Icon';
 import { useFocusEffect } from '@react-navigation/native';
 import { Colors } from '../../constants/Colors';
 import { useAuth } from '../../context/AuthContext';
@@ -117,7 +117,7 @@ const ChatListScreen = ({ navigation }) => {
             <View style={styles.searchContainer}>
                 <View style={styles.searchInputContainer}>
                     <Ionicons name="search" size={20} color={Colors.textSecondary} style={styles.searchIcon} />
-                    <TextInput
+                    <TextInput accessibilityLabel="Buscar modistas o mensajes"
                         style={styles.searchInput}
                         placeholder="Buscar modistas o mensajes..."
                         value={searchText}
@@ -174,8 +174,10 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.surface,
     },
     headerTitle: {
+
+        fontWeight: '700',
         fontSize: 20,
-        fontWeight: 'bold',
+
         color: Colors.text,
     },
     searchContainer: {
@@ -183,7 +185,7 @@ const styles = StyleSheet.create({
         paddingVertical: 12,
         backgroundColor: Colors.surface,
         borderBottomWidth: 1,
-        borderBottomColor: '#F0F0F0',
+        borderBottomColor: Colors.background,
     },
     searchInputContainer: {
         flexDirection: 'row',
@@ -209,7 +211,7 @@ const styles = StyleSheet.create({
         paddingVertical: 14,
         paddingHorizontal: 20,
         borderBottomWidth: 1,
-        borderBottomColor: '#F0F0F0',
+        borderBottomColor: Colors.background,
         backgroundColor: Colors.surface,
         alignItems: 'center',
     },

@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import { Alert } from '../utils/Alert';
 import { Colors } from '../constants/Colors';
 import { PaymentService } from '../services/PaymentService';
 import { ClientService } from '../services/ClientService';
 import { OrderService } from '../services/OrderService';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../components/Icon';
 
 const AddPaymentScreen = ({ navigation, route }) => {
     const paymentToEdit = route.params?.paymentToEdit;
@@ -132,7 +133,7 @@ const AddPaymentScreen = ({ navigation, route }) => {
         <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
                 <View style={styles.header}>
-                    <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigation.goBack()} style={styles.backButton}>
                         <Ionicons name="arrow-back" size={24} color={Colors.text} />
                     </TouchableOpacity>
                     <Text style={styles.headerTitle}>{isEditing ? 'Editar / Detalle de Pago' : 'Registrar Pago'}</Text>
@@ -175,7 +176,7 @@ const AddPaymentScreen = ({ navigation, route }) => {
                         {/* Valor Total */}
                         <View style={styles.inputGroupSmall}>
                             <Text style={styles.labelSmall}>Valor Total de la Prenda/Hechura ($)</Text>
-                            <TextInput
+                            <TextInput accessibilityLabel="0"
                                 style={styles.inputHighlight}
                                 value={totalAmount}
                                 onChangeText={handleTotalChange}
@@ -187,7 +188,7 @@ const AddPaymentScreen = ({ navigation, route }) => {
                         {/* Monto del Abono */}
                         <View style={styles.inputGroupSmall}>
                             <Text style={styles.labelSmall}>Monto Abonado / Adelanto ($)</Text>
-                            <TextInput
+                            <TextInput accessibilityLabel="0"
                                 style={styles.input}
                                 value={advanceAmount}
                                 onChangeText={handleAdvanceChange}
@@ -232,7 +233,7 @@ const AddPaymentScreen = ({ navigation, route }) => {
                         <View style={styles.dateRow}>
                             <Ionicons name="calendar-outline" size={20} color={Colors.primary} style={{ marginRight: 8 }} />
                             <Text style={styles.dateLabel}>Fecha en que se cogió el pedido:</Text>
-                            <TextInput
+                            <TextInput accessibilityLabel="YYYY-MM-DD"
                                 style={styles.dateInput}
                                 value={orderDate}
                                 onChangeText={setOrderDate}
@@ -241,9 +242,9 @@ const AddPaymentScreen = ({ navigation, route }) => {
                         </View>
 
                         <View style={styles.dateRow}>
-                            <Ionicons name="cash-outline" size={20} color="#FFA000" style={{ marginRight: 8 }} />
+                            <Ionicons name="cash-outline" size={20} color={Colors.warning} style={{ marginRight: 8 }} />
                             <Text style={styles.dateLabel}>Fecha en que se hizo el abono:</Text>
-                            <TextInput
+                            <TextInput accessibilityLabel="YYYY-MM-DD"
                                 style={styles.dateInput}
                                 value={advanceDate}
                                 onChangeText={setAdvanceDate}
@@ -252,9 +253,9 @@ const AddPaymentScreen = ({ navigation, route }) => {
                         </View>
 
                         <View style={styles.dateRow}>
-                            <Ionicons name="checkmark-circle-outline" size={20} color="#388E3C" style={{ marginRight: 8 }} />
+                            <Ionicons name="checkmark-circle-outline" size={20} color={Colors.success} style={{ marginRight: 8 }} />
                             <Text style={styles.dateLabel}>Fecha pago completo:</Text>
-                            <TextInput
+                            <TextInput accessibilityLabel="YYYY-MM-DD"
                                 style={styles.dateInput}
                                 value={fullPaymentDate}
                                 onChangeText={setFullPaymentDate}
@@ -266,7 +267,7 @@ const AddPaymentScreen = ({ navigation, route }) => {
                     {/* Concepto / Nota */}
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Concepto / Descripción de la Prenda</Text>
-                        <TextInput
+                        <TextInput accessibilityLabel="Confección Vestido de Fiesta o Arreglo Dobladillo"
                             style={styles.input}
                             value={note}
                             onChangeText={setNote}
@@ -305,8 +306,8 @@ const styles = StyleSheet.create({
         borderBottomColor: Colors.border,
     },
     headerTitle: {
+        fontWeight: '700',
         fontSize: 18,
-        fontWeight: 'bold',
         color: Colors.text,
     },
     content: {
@@ -346,7 +347,7 @@ const styles = StyleSheet.create({
         color: Colors.text,
     },
     summaryCard: {
-        backgroundColor: '#F7F5FC',
+        backgroundColor: Colors.primarySoft,
         borderColor: Colors.primary + '30',
         borderWidth: 1,
         borderRadius: 14,
@@ -399,10 +400,10 @@ const styles = StyleSheet.create({
         fontWeight: 'bold',
     },
     pendingRed: {
-        color: '#D32F2F',
+        color: Colors.error,
     },
     pendingGreen: {
-        color: '#388E3C',
+        color: Colors.success,
     },
     statusRow: {
         flexDirection: 'row',
@@ -456,7 +457,7 @@ const styles = StyleSheet.create({
         color: Colors.textSecondary,
     },
     dateInput: {
-        backgroundColor: '#F9F9FB',
+        backgroundColor: Colors.background,
         borderWidth: 1,
         borderColor: Colors.border,
         borderRadius: 6,

@@ -10,11 +10,14 @@ import {
     RefreshControl,
     Modal,
     Linking,
-    Alert,
 } from 'react-native';
-import { Colors } from '../constants/Colors';
+import { Alert } from '../utils/Alert';
+import { Colors, tintFor } from '../constants/Colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import ScreenHeader from '../components/ScreenHeader';
+import HeaderSearch from '../components/HeaderSearch';
+import PressableScale from '../components/PressableScale';
+import { Ionicons } from '../components/Icon';
 import { useFocusEffect } from '@react-navigation/native';
 import { ClientService } from '../services/ClientService';
 
@@ -124,56 +127,53 @@ const SeamstressClientsScreen = ({ navigation }) => {
         );
     };
 
-    const renderItem = ({ item }) => (
-        <TouchableOpacity
-            style={styles.card}
-            onPress={() => handleOpenDetail(item)}
-            activeOpacity={0.85}
-        >
-            <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{(item.name || 'C')[0].toUpperCase()}</Text>
-            </View>
-            <View style={styles.cardContent}>
-                <Text style={styles.name}>{item.name}</Text>
-                {item.phone ? (
-                    <View style={styles.infoRow}>
-                        <Ionicons name="call-outline" size={13} color={Colors.textSecondary} />
-                        <Text style={styles.infoText}>{item.phone}</Text>
-                    </View>
-                ) : null}
-                {item.notes ? (
-                    <Text style={styles.notesPreview} numberOfLines={1}>
-                        📝 {item.notes}
-                    </Text>
-                ) : null}
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={Colors.border} />
-        </TouchableOpacity>
-    );
+    const renderItem = ({ item }) => {
+        const tint = tintFor(item.name);
+        return (
+            <PressableScale
+                style={styles.card}
+                scaleTo={0.98}
+                onPress={() => handleOpenDetail(item)}
+                accessibilityLabel={`${item.name}${item.phone ? `, ${item.phone}` : ''}`}
+            >
+                <View style={[styles.avatar, { backgroundColor: tint.soft }]}>
+                    <Text style={[styles.avatarText, { color: tint.solid }]}>{(item.name || 'C')[0].toUpperCase()}</Text>
+                </View>
+                <View style={styles.cardContent}>
+                    <Text style={styles.name}>{item.name}</Text>
+                    {item.phone ? (
+                        <View style={styles.infoRow}>
+                            <Ionicons name="call-outline" size={13} color={Colors.textSecondary} />
+                            <Text style={styles.infoText}>{item.phone}</Text>
+                        </View>
+                    ) : null}
+                    {item.notes ? (
+                        <View style={styles.infoRow}>
+                            <Ionicons name="document-text-outline" size={13} color={Colors.textMuted} />
+                            <Text style={styles.notesPreview} numberOfLines={1}>{item.notes}</Text>
+                        </View>
+                    ) : null}
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={Colors.textMuted} />
+            </PressableScale>
+        );
+    };
+
+    const count = clients.length;
 
     return (
-        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-            <View style={styles.header}>
-                <Text style={styles.title}>Mis Clientes</Text>
-                <TouchableOpacity
-                    style={styles.addButton}
-                    onPress={() => navigation.navigate('AddClient', { onGoBack: loadClients })}
-                    activeOpacity={0.8}
-                >
-                    <Ionicons name="add" size={24} color={Colors.surface} />
-                </TouchableOpacity>
-            </View>
-
-            <View style={styles.searchContainer}>
-                <Ionicons name="search" size={20} color={Colors.textSecondary} style={styles.searchIcon} />
-                <TextInput
-                    style={styles.searchInput}
-                    placeholder="Buscar cliente por nombre o teléfono..."
-                    placeholderTextColor="#94A3B8"
+        <SafeAreaView style={styles.container} edges={['left', 'right']}>
+            <ScreenHeader
+                title="Clientes"
+                subtitle={loading ? ' ' : count === 0 ? 'Aún no tienes clientes' : `${count} ${count === 1 ? 'clienta en tu taller' : 'clientes en tu taller'}`}
+                action={{ icon: 'person-add', label: 'Agregar cliente', onPress: () => navigation.navigate('AddClient', { onGoBack: loadClients }) }}
+            >
+                <HeaderSearch
                     value={search}
                     onChangeText={handleSearch}
+                    placeholder="Buscar por nombre o teléfono"
                 />
-            </View>
+            </ScreenHeader>
 
             {loading ? (
                 <View style={styles.centered}>
@@ -235,14 +235,14 @@ const SeamstressClientsScreen = ({ navigation }) => {
                                 <View style={styles.detailInfoBox}>
                                     {selectedClient.phone ? (
                                         <View style={styles.detailInfoRow}>
-                                            <Ionicons name="call-outline" size={16} color="#3B2896" />
+                                            <Ionicons name="call-outline" size={16} color={Colors.primary} />
                                             <Text style={styles.detailInfoVal}>{selectedClient.phone}</Text>
                                         </View>
                                     ) : null}
 
                                     {selectedClient.address ? (
                                         <View style={styles.detailInfoRow}>
-                                            <Ionicons name="location-outline" size={16} color="#3B2896" />
+                                            <Ionicons name="location-outline" size={16} color={Colors.primary} />
                                             <Text style={styles.detailInfoVal}>{selectedClient.address}</Text>
                                         </View>
                                     ) : null}
@@ -257,23 +257,23 @@ const SeamstressClientsScreen = ({ navigation }) => {
 
                                 <View style={styles.quickActionsGrid}>
                                     <TouchableOpacity
-                                        style={[styles.quickBtn, { backgroundColor: '#EEF2FF' }]}
+                                        style={[styles.quickBtn, { backgroundColor: Colors.primarySoft }]}
                                         onPress={() => handleCall(selectedClient.phone)}
                                     >
-                                        <Ionicons name="call" size={18} color="#3B2896" />
-                                        <Text style={[styles.quickBtnText, { color: '#3B2896' }]}>Llamar</Text>
+                                        <Ionicons name="call" size={18} color={Colors.primary} />
+                                        <Text style={[styles.quickBtnText, { color: Colors.primary }]}>Llamar</Text>
                                     </TouchableOpacity>
 
                                     <TouchableOpacity
-                                        style={[styles.quickBtn, { backgroundColor: '#ECFDF5' }]}
+                                        style={[styles.quickBtn, { backgroundColor: Colors.successSoft }]}
                                         onPress={() => handleWhatsApp(selectedClient.phone, selectedClient.name)}
                                     >
-                                        <Ionicons name="logo-whatsapp" size={18} color="#10B981" />
-                                        <Text style={[styles.quickBtnText, { color: '#10B981' }]}>WhatsApp</Text>
+                                        <Ionicons name="logo-whatsapp" size={18} color={Colors.success} />
+                                        <Text style={[styles.quickBtnText, { color: Colors.success }]}>WhatsApp</Text>
                                     </TouchableOpacity>
 
                                     <TouchableOpacity
-                                        style={[styles.quickBtn, { backgroundColor: '#3B2896' }]}
+                                        style={[styles.quickBtn, { backgroundColor: Colors.primary }]}
                                         onPress={() => handleChat(selectedClient)}
                                     >
                                         <Ionicons name="chatbubble-ellipses" size={18} color="#FFFFFF" />
@@ -286,7 +286,7 @@ const SeamstressClientsScreen = ({ navigation }) => {
                                         style={styles.deleteClientBtn}
                                         onPress={() => handleDelete(selectedClient)}
                                     >
-                                        <Ionicons name="trash-outline" size={16} color="#DC2626" style={{ marginRight: 4 }} />
+                                        <Ionicons name="trash-outline" size={16} color={Colors.error} style={{ marginRight: 4 }} />
                                         <Text style={styles.deleteClientText}>Eliminar Cliente</Text>
                                     </TouchableOpacity>
 
@@ -319,8 +319,9 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     title: {
+
+        fontWeight: '700',
         fontSize: 28,
-        fontWeight: 'bold',
         color: Colors.text,
     },
     addButton: {
@@ -363,31 +364,28 @@ const styles = StyleSheet.create({
     },
     listContent: {
         padding: 20,
-        paddingTop: 10,
+        paddingTop: 18,
     },
     card: {
         flexDirection: 'row',
         backgroundColor: Colors.surface,
-        padding: 16,
-        borderRadius: 12,
-        marginBottom: 12,
+        padding: 14,
+        borderRadius: 16,
+        marginBottom: 10,
         alignItems: 'center',
+        shadowColor: Colors.primary,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 10,
         elevation: 2,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 1 },
-        shadowOpacity: 0.05,
-        shadowRadius: 2,
     },
     avatar: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: Colors.background,
+        width: 48,
+        height: 48,
+        borderRadius: 16,
         justifyContent: 'center',
         alignItems: 'center',
-        marginRight: 16,
-        borderWidth: 1,
-        borderColor: Colors.border,
+        marginRight: 14,
     },
     avatarText: {
         fontSize: 20,
@@ -429,9 +427,11 @@ const styles = StyleSheet.create({
         fontSize: 16,
     },
     notesPreview: {
-        fontSize: 12,
-        color: '#64748B',
-        marginTop: 3,
+        flex: 1,
+        fontSize: 13,
+        color: Colors.textSecondary,
+        marginLeft: 4,
+        marginTop: 2,
     },
     modalBackdrop: {
         flex: 1,
@@ -460,32 +460,32 @@ const styles = StyleSheet.create({
         width: 64,
         height: 64,
         borderRadius: 32,
-        backgroundColor: '#EEF2FF',
+        backgroundColor: Colors.primarySoft,
         borderWidth: 2,
-        borderColor: '#C7D2FE',
+        borderColor: Colors.primaryMuted,
         justifyContent: 'center',
         alignItems: 'center',
     },
     detailAvatarText: {
         fontSize: 26,
         fontWeight: 'bold',
-        color: '#3B2896',
+        color: Colors.primary,
     },
     detailName: {
         fontSize: 19,
         fontWeight: 'bold',
-        color: '#1E293B',
+        color: Colors.text,
         textAlign: 'center',
     },
     detailEmail: {
         fontSize: 13,
-        color: '#64748B',
+        color: Colors.textSecondary,
         marginTop: 2,
         textAlign: 'center',
     },
     detailInfoBox: {
         width: '100%',
-        backgroundColor: '#F8FAFC',
+        backgroundColor: Colors.background,
         borderRadius: 14,
         padding: 12,
         marginVertical: 16,
@@ -497,7 +497,7 @@ const styles = StyleSheet.create({
     },
     detailInfoVal: {
         fontSize: 13.5,
-        color: '#334155',
+        color: Colors.text,
         marginLeft: 8,
         flex: 1,
     },
@@ -505,17 +505,17 @@ const styles = StyleSheet.create({
         marginTop: 8,
         paddingTop: 8,
         borderTopWidth: 1,
-        borderTopColor: '#E2E8F0',
+        borderTopColor: Colors.border,
     },
     detailNotesTitle: {
         fontSize: 12,
         fontWeight: 'bold',
-        color: '#475569',
+        color: Colors.textSecondary,
         marginBottom: 2,
     },
     detailNotesVal: {
         fontSize: 13,
-        color: '#334155',
+        color: Colors.text,
         lineHeight: 18,
     },
     quickActionsGrid: {
@@ -544,7 +544,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         paddingTop: 10,
         borderTopWidth: 1,
-        borderTopColor: '#F1F5F9',
+        borderTopColor: Colors.background,
     },
     deleteClientBtn: {
         flexDirection: 'row',
@@ -554,18 +554,18 @@ const styles = StyleSheet.create({
     },
     deleteClientText: {
         fontSize: 13,
-        color: '#DC2626',
+        color: Colors.error,
         fontWeight: '600',
     },
     closeModalBtn: {
         paddingVertical: 8,
         paddingHorizontal: 16,
-        backgroundColor: '#F1F5F9',
+        backgroundColor: Colors.background,
         borderRadius: 10,
     },
     closeModalText: {
         fontSize: 13,
-        color: '#475569',
+        color: Colors.textSecondary,
         fontWeight: '600',
     },
 });

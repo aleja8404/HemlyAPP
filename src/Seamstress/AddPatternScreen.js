@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, Image, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Image, KeyboardAvoidingView, Platform } from 'react-native';
+import { Alert } from '../utils/Alert';
 import { Colors } from '../constants/Colors';
 import { PatternService } from '../services/PatternService';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../components/Icon';
 import * as ImagePicker from 'expo-image-picker';
 
 const AddPatternScreen = ({ navigation, route }) => {
@@ -58,7 +59,7 @@ const AddPatternScreen = ({ navigation, route }) => {
         <SafeAreaView style={styles.container}>
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
                 <View style={styles.header}>
-                    <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigation.goBack()} style={styles.backButton}>
                         <Ionicons name="arrow-back" size={24} color={Colors.text} />
                     </TouchableOpacity>
                     <Text style={styles.headerTitle}>Nuevo Molde</Text>
@@ -79,7 +80,7 @@ const AddPatternScreen = ({ navigation, route }) => {
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Nombre del Molde *</Text>
-                        <TextInput
+                        <TextInput accessibilityLabel="Vestido de Verano"
                             style={styles.input}
                             value={name}
                             onChangeText={setName}
@@ -89,7 +90,7 @@ const AddPatternScreen = ({ navigation, route }) => {
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Tipo de Prenda *</Text>
-                        <TextInput
+                        <TextInput accessibilityLabel="Vestido, Pantalón, Blusa"
                             style={styles.input}
                             value={type}
                             onChangeText={setType}
@@ -99,7 +100,7 @@ const AddPatternScreen = ({ navigation, route }) => {
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Materiales Necesarios</Text>
-                        <TextInput
+                        <TextInput accessibilityLabel="2m de tela de algodón, cierre invisible"
                             style={[styles.input, styles.textArea]}
                             value={materials}
                             onChangeText={setMaterials}
@@ -111,7 +112,7 @@ const AddPatternScreen = ({ navigation, route }) => {
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>Instrucciones de Corte</Text>
-                        <TextInput
+                        <TextInput accessibilityLabel="Pasos para cortar y armar"
                             style={[styles.input, styles.textArea]}
                             value={instructions}
                             onChangeText={setInstructions}
@@ -149,8 +150,10 @@ const styles = StyleSheet.create({
         borderBottomColor: Colors.border,
     },
     headerTitle: {
+
+        fontWeight: '700',
         fontSize: 18,
-        fontWeight: 'bold',
+
         color: Colors.text,
     },
     content: {

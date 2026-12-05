@@ -5,15 +5,15 @@ import {
     StyleSheet,
     ScrollView,
     TouchableOpacity,
-    Alert,
     Modal,
     TextInput,
     ActivityIndicator,
     KeyboardAvoidingView,
     Platform,
 } from 'react-native';
+import { Alert } from '../../utils/Alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../../components/Icon';
 import { Colors } from '../../constants/Colors';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../services/supabaseClient';
@@ -184,7 +184,7 @@ const CustomerProfileScreen = ({ navigation }) => {
                         onPress={handleOpenEdit}
                         activeOpacity={0.8}
                     >
-                        <Ionicons name="create" size={20} color="#3B2896" />
+                        <Ionicons name="create" size={20} color={Colors.primary} />
                     </TouchableOpacity>
                 </View>
 
@@ -195,7 +195,7 @@ const CustomerProfileScreen = ({ navigation }) => {
                     {/* Nombre completo */}
                     <View style={styles.infoCard}>
                         <View style={styles.iconContainer}>
-                            <Ionicons name="person" size={20} color="#1E293B" />
+                            <Ionicons name="person" size={20} color={Colors.text} />
                         </View>
                         <View style={styles.infoContent}>
                             <Text style={styles.infoTitle}>Nombre completo</Text>
@@ -206,7 +206,7 @@ const CustomerProfileScreen = ({ navigation }) => {
                     {/* Género */}
                     <View style={styles.infoCard}>
                         <View style={styles.iconContainer}>
-                            <Ionicons name="male-female" size={20} color="#1E293B" />
+                            <Ionicons name="male-female" size={20} color={Colors.text} />
                         </View>
                         <View style={styles.infoContent}>
                             <Text style={styles.infoTitle}>Género</Text>
@@ -217,7 +217,7 @@ const CustomerProfileScreen = ({ navigation }) => {
                     {/* Fecha de nacimiento */}
                     <View style={styles.infoCard}>
                         <View style={styles.iconContainer}>
-                            <Ionicons name="calendar" size={20} color="#1E293B" />
+                            <Ionicons name="calendar" size={20} color={Colors.text} />
                         </View>
                         <View style={styles.infoContent}>
                             <Text style={styles.infoTitle}>Fecha de nacimiento</Text>
@@ -233,7 +233,7 @@ const CustomerProfileScreen = ({ navigation }) => {
                     {/* Teléfono */}
                     <View style={styles.infoCard}>
                         <View style={styles.iconContainer}>
-                            <Ionicons name="call" size={20} color="#1E293B" />
+                            <Ionicons name="call" size={20} color={Colors.text} />
                         </View>
                         <View style={styles.infoContent}>
                             <Text style={styles.infoTitle}>Teléfono</Text>
@@ -244,7 +244,7 @@ const CustomerProfileScreen = ({ navigation }) => {
                     {/* Correo electrónico */}
                     <View style={styles.infoCard}>
                         <View style={styles.iconContainer}>
-                            <Ionicons name="mail" size={20} color="#1E293B" />
+                            <Ionicons name="mail" size={20} color={Colors.text} />
                         </View>
                         <View style={styles.infoContent}>
                             <Text style={styles.infoTitle}>Correo electrónico</Text>
@@ -255,7 +255,7 @@ const CustomerProfileScreen = ({ navigation }) => {
                     {/* Dirección */}
                     <View style={styles.infoCard}>
                         <View style={styles.iconContainer}>
-                            <Ionicons name="location" size={20} color="#1E293B" />
+                            <Ionicons name="location" size={20} color={Colors.text} />
                         </View>
                         <View style={styles.infoContent}>
                             <Text style={styles.infoTitle}>Dirección</Text>
@@ -266,7 +266,7 @@ const CustomerProfileScreen = ({ navigation }) => {
                     {/* Ciudad / Barrio */}
                     <View style={styles.infoCard}>
                         <View style={styles.iconContainer}>
-                            <Ionicons name="business" size={20} color="#1E293B" />
+                            <Ionicons name="business" size={20} color={Colors.text} />
                         </View>
                         <View style={styles.infoContent}>
                             <Text style={styles.infoTitle}>Ciudad / Barrio</Text>
@@ -282,7 +282,7 @@ const CustomerProfileScreen = ({ navigation }) => {
                         onPress={handleLogout}
                         activeOpacity={0.85}
                     >
-                        <Ionicons name="log-out-outline" size={22} color="#DC2626" style={{ marginRight: 8 }} />
+                        <Ionicons name="log-out-outline" size={22} color={Colors.error} style={{ marginRight: 8 }} />
                         <Text style={styles.logoutText}>Cerrar Sesión</Text>
                     </TouchableOpacity>
                 </View>
@@ -302,76 +302,76 @@ const CustomerProfileScreen = ({ navigation }) => {
                     <View style={styles.editModalContainer}>
                         <View style={styles.modalHeader}>
                             <Text style={styles.modalTitle}>Editar Mi Perfil</Text>
-                            <TouchableOpacity onPress={() => setEditModalVisible(false)}>
-                                <Ionicons name="close" size={24} color="#64748B" />
+                            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cerrar" onPress={() => setEditModalVisible(false)}>
+                                <Ionicons name="close" size={24} color={Colors.textSecondary} />
                             </TouchableOpacity>
                         </View>
 
                         <ScrollView style={styles.modalScroll} showsVerticalScrollIndicator={false}>
                             <View style={styles.inputGroup}>
                                 <Text style={styles.inputLabel}>Nombre completo</Text>
-                                <TextInput
+                                <TextInput accessibilityLabel="Tu nombre completo"
                                     style={styles.modalInput}
                                     value={name}
                                     onChangeText={setName}
                                     placeholder="Tu nombre completo"
-                                    placeholderTextColor="#94A3B8"
+                                    placeholderTextColor={Colors.textMuted}
                                 />
                             </View>
 
                             <View style={styles.inputGroup}>
                                 <Text style={styles.inputLabel}>Teléfono</Text>
-                                <TextInput
+                                <TextInput accessibilityLabel="300 123 4567"
                                     style={styles.modalInput}
                                     value={phone}
                                     onChangeText={setPhone}
                                     placeholder="Ej. 300 123 4567"
-                                    placeholderTextColor="#94A3B8"
+                                    placeholderTextColor={Colors.textMuted}
                                     keyboardType="phone-pad"
                                 />
                             </View>
 
                             <View style={styles.inputGroup}>
                                 <Text style={styles.inputLabel}>Género</Text>
-                                <TextInput
+                                <TextInput accessibilityLabel="Femenino, Masculino, etc."
                                     style={styles.modalInput}
                                     value={gender}
                                     onChangeText={setGender}
                                     placeholder="Femenino, Masculino, etc."
-                                    placeholderTextColor="#94A3B8"
+                                    placeholderTextColor={Colors.textMuted}
                                 />
                             </View>
 
                             <View style={styles.inputGroup}>
                                 <Text style={styles.inputLabel}>Fecha de nacimiento</Text>
-                                <TextInput
+                                <TextInput accessibilityLabel="AAAA-MM-DD"
                                     style={styles.modalInput}
                                     value={birthDate}
                                     onChangeText={setBirthDate}
                                     placeholder="AAAA-MM-DD"
-                                    placeholderTextColor="#94A3B8"
+                                    placeholderTextColor={Colors.textMuted}
                                 />
                             </View>
 
                             <View style={styles.inputGroup}>
                                 <Text style={styles.inputLabel}>Dirección</Text>
-                                <TextInput
+                                <TextInput accessibilityLabel="Calle 123 # 45-67"
                                     style={styles.modalInput}
                                     value={address}
                                     onChangeText={setAddress}
                                     placeholder="Ej. Calle 123 # 45-67"
-                                    placeholderTextColor="#94A3B8"
+                                    placeholderTextColor={Colors.textMuted}
                                 />
                             </View>
 
                             <View style={styles.inputGroup}>
                                 <Text style={styles.inputLabel}>Ciudad / Barrio</Text>
-                                <TextInput
+                                <TextInput accessibilityLabel="Bogotá, Chapinero"
                                     style={styles.modalInput}
                                     value={city}
                                     onChangeText={setCity}
                                     placeholder="Ej. Bogotá, Chapinero"
-                                    placeholderTextColor="#94A3B8"
+                                    placeholderTextColor={Colors.textMuted}
                                 />
                             </View>
 
@@ -398,7 +398,7 @@ const CustomerProfileScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#F8FAFC',
+        backgroundColor: Colors.background,
     },
     scrollContent: {
         padding: 20,
@@ -424,7 +424,7 @@ const styles = StyleSheet.create({
         width: 58,
         height: 58,
         borderRadius: 29,
-        backgroundColor: '#3B2896',
+        backgroundColor: Colors.primary,
         justifyContent: 'center',
         alignItems: 'center',
     },
@@ -439,22 +439,22 @@ const styles = StyleSheet.create({
     profileName: {
         fontSize: 18,
         fontWeight: 'bold',
-        color: '#0F172A',
+        color: Colors.text,
         marginBottom: 2,
     },
     profileEmail: {
         fontSize: 13,
-        color: '#64748B',
+        color: Colors.textSecondary,
         marginBottom: 3,
     },
     profileStatus: {
         fontSize: 12,
-        color: '#94A3B8',
+        color: Colors.textMuted,
     },
     editIconButton: {
         padding: 8,
         borderRadius: 10,
-        backgroundColor: '#EEF2FF',
+        backgroundColor: Colors.primarySoft,
     },
     section: {
         marginBottom: 20,
@@ -462,7 +462,7 @@ const styles = StyleSheet.create({
     sectionTitle: {
         fontSize: 17,
         fontWeight: 'bold',
-        color: '#0F172A',
+        color: Colors.text,
         marginBottom: 12,
         marginLeft: 2,
     },
@@ -480,13 +480,13 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.05,
         shadowRadius: 4,
         borderWidth: 1,
-        borderColor: '#F1F5F9',
+        borderColor: Colors.background,
     },
     iconContainer: {
         width: 36,
         height: 36,
         borderRadius: 10,
-        backgroundColor: '#F1F5F9',
+        backgroundColor: Colors.background,
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: 14,
@@ -497,12 +497,12 @@ const styles = StyleSheet.create({
     infoTitle: {
         fontSize: 14.5,
         fontWeight: '600',
-        color: '#1E293B',
+        color: Colors.text,
         marginBottom: 2,
     },
     infoValue: {
         fontSize: 13,
-        color: '#64748B',
+        color: Colors.textSecondary,
     },
     logoutSection: {
         marginTop: 10,
@@ -516,9 +516,9 @@ const styles = StyleSheet.create({
         borderRadius: 16,
         paddingVertical: 14,
         borderWidth: 1.5,
-        borderColor: '#FEE2E2',
+        borderColor: Colors.errorSoft,
         elevation: 1,
-        shadowColor: '#DC2626',
+        shadowColor: Colors.error,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.06,
         shadowRadius: 4,
@@ -526,7 +526,7 @@ const styles = StyleSheet.create({
     logoutText: {
         fontSize: 15,
         fontWeight: 'bold',
-        color: '#DC2626',
+        color: Colors.error,
     },
     modalOverlay: {
         flex: 1,
@@ -547,9 +547,11 @@ const styles = StyleSheet.create({
         marginBottom: 20,
     },
     modalTitle: {
+
+        fontWeight: '700',
         fontSize: 19,
-        fontWeight: 'bold',
-        color: '#0F172A',
+
+        color: Colors.text,
     },
     modalScroll: {
         marginBottom: 10,
@@ -560,21 +562,21 @@ const styles = StyleSheet.create({
     inputLabel: {
         fontSize: 13,
         fontWeight: '600',
-        color: '#475569',
+        color: Colors.textSecondary,
         marginBottom: 6,
     },
     modalInput: {
-        backgroundColor: '#F8FAFC',
+        backgroundColor: Colors.background,
         borderWidth: 1,
-        borderColor: '#E2E8F0',
+        borderColor: Colors.border,
         borderRadius: 12,
         paddingHorizontal: 14,
         paddingVertical: 10,
         fontSize: 15,
-        color: '#1E293B',
+        color: Colors.text,
     },
     saveModalButton: {
-        backgroundColor: '#3B2896',
+        backgroundColor: Colors.primary,
         borderRadius: 14,
         paddingVertical: 14,
         alignItems: 'center',

@@ -7,18 +7,19 @@ import {
     ScrollView,
     Modal,
     TextInput,
-    Alert,
     Switch,
     ActivityIndicator,
     KeyboardAvoidingView,
     Platform,
 } from 'react-native';
+import { Alert } from '../utils/Alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../components/Icon';
 import { useFocusEffect } from '@react-navigation/native';
 import { Colors } from '../constants/Colors';
 import { useAuth } from '../context/AuthContext';
 import { ProfileService } from '../services/ProfileService';
+import ScreenHeader from '../components/ScreenHeader';
 
 const SeamstressProfileScreen = ({ navigation }) => {
     const { user, logout } = useAuth();
@@ -163,14 +164,12 @@ const SeamstressProfileScreen = ({ navigation }) => {
     const initial = (profile.name || 'M')[0].toUpperCase();
 
     return (
-        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-            {/* Cabecera Superior */}
-            <View style={styles.topHeader}>
-                <Text style={styles.screenTitle}>Mi Perfil</Text>
-                <TouchableOpacity onPress={openEditModal}>
-                    <Ionicons name="settings-outline" size={24} color={Colors.text} />
-                </TouchableOpacity>
-            </View>
+        <SafeAreaView style={styles.container} edges={['left', 'right']}>
+            <ScreenHeader
+                title="Mi perfil"
+                subtitle="Así te ven tus clientes"
+                secondaryAction={{ icon: 'settings-outline', label: 'Editar perfil', onPress: openEditModal }}
+            />
 
             <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
                 {/* TARJETA PRINCIPAL DEL PERFIL */}
@@ -222,7 +221,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             <Ionicons name="create-outline" size={22} color={Colors.primary} />
                             <Text style={styles.menuTitle}>Editar Perfil</Text>
                         </View>
-                        <Ionicons name="chevron-forward" size={18} color="#C0C0C0" />
+                        <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
                     </TouchableOpacity>
                     <View style={styles.menuSeparator} />
 
@@ -232,7 +231,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             <Ionicons name="notifications-outline" size={22} color={Colors.primary} />
                             <Text style={styles.menuTitle}>Notificaciones</Text>
                         </View>
-                        <Ionicons name="chevron-forward" size={18} color="#C0C0C0" />
+                        <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
                     </TouchableOpacity>
                     <View style={styles.menuSeparator} />
 
@@ -242,7 +241,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             <Ionicons name="lock-closed-outline" size={22} color={Colors.primary} />
                             <Text style={styles.menuTitle}>Privacidad y Seguridad</Text>
                         </View>
-                        <Ionicons name="chevron-forward" size={18} color="#C0C0C0" />
+                        <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
                     </TouchableOpacity>
                     <View style={styles.menuSeparator} />
 
@@ -252,7 +251,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             <Ionicons name="help-circle-outline" size={22} color={Colors.primary} />
                             <Text style={styles.menuTitle}>Ayuda y Soporte</Text>
                         </View>
-                        <Ionicons name="chevron-forward" size={18} color="#C0C0C0" />
+                        <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
                     </TouchableOpacity>
                     <View style={styles.menuSeparator} />
 
@@ -273,14 +272,14 @@ const SeamstressProfileScreen = ({ navigation }) => {
                     <View style={styles.modalContent}>
                         <View style={styles.modalHeader}>
                             <Text style={styles.modalTitle}>Editar Perfil</Text>
-                            <TouchableOpacity onPress={() => setEditModalVisible(false)}>
+                            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cerrar" onPress={() => setEditModalVisible(false)}>
                                 <Ionicons name="close" size={24} color={Colors.text} />
                             </TouchableOpacity>
                         </View>
 
                         <ScrollView style={{ maxHeight: 400 }}>
                             <Text style={styles.inputLabel}>Nombre completo</Text>
-                            <TextInput
+                            <TextInput accessibilityLabel="Tu nombre"
                                 style={styles.modalInput}
                                 value={editName}
                                 onChangeText={setEditName}
@@ -288,7 +287,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             />
 
                             <Text style={styles.inputLabel}>Correo electrónico</Text>
-                            <TextInput
+                            <TextInput accessibilityLabel="correo@ejemplo.com"
                                 style={styles.modalInput}
                                 value={editEmail}
                                 onChangeText={setEditEmail}
@@ -298,7 +297,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             />
 
                             <Text style={styles.inputLabel}>Teléfono de contacto</Text>
-                            <TextInput
+                            <TextInput accessibilityLabel="+57 300 000 0000"
                                 style={styles.modalInput}
                                 value={editPhone}
                                 onChangeText={setEditPhone}
@@ -307,7 +306,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             />
 
                             <Text style={styles.inputLabel}>Años de Experiencia</Text>
-                            <TextInput
+                            <TextInput accessibilityLabel="5 años"
                                 style={styles.modalInput}
                                 value={editExperience}
                                 onChangeText={setEditExperience}
@@ -315,7 +314,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             />
 
                             <Text style={styles.inputLabel}>Especialidades (separadas por coma)</Text>
-                            <TextInput
+                            <TextInput accessibilityLabel="Moda Femenina, Trajes, Alteraciones"
                                 style={[styles.modalInput, { height: 60 }]}
                                 value={editSpecialties}
                                 onChangeText={setEditSpecialties}
@@ -345,7 +344,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                     <View style={styles.modalContent}>
                         <View style={styles.modalHeader}>
                             <Text style={styles.modalTitle}>Notificaciones</Text>
-                            <TouchableOpacity onPress={() => setNotificationsModalVisible(false)}>
+                            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cerrar" onPress={() => setNotificationsModalVisible(false)}>
                                 <Ionicons name="close" size={24} color={Colors.text} />
                             </TouchableOpacity>
                         </View>
@@ -358,7 +357,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             <Switch
                                 value={settings.pushNotifications}
                                 onValueChange={() => handleToggleSetting('pushNotifications')}
-                                trackColor={{ false: '#E0E0E0', true: Colors.primary }}
+                                trackColor={{ false: Colors.border, true: Colors.primary }}
                             />
                         </View>
 
@@ -370,7 +369,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             <Switch
                                 value={settings.chatNotifications}
                                 onValueChange={() => handleToggleSetting('chatNotifications')}
-                                trackColor={{ false: '#E0E0E0', true: Colors.primary }}
+                                trackColor={{ false: Colors.border, true: Colors.primary }}
                             />
                         </View>
 
@@ -382,7 +381,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             <Switch
                                 value={settings.orderUpdates}
                                 onValueChange={() => handleToggleSetting('orderUpdates')}
-                                trackColor={{ false: '#E0E0E0', true: Colors.primary }}
+                                trackColor={{ false: Colors.border, true: Colors.primary }}
                             />
                         </View>
                     </View>
@@ -395,7 +394,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                     <View style={styles.modalContent}>
                         <View style={styles.modalHeader}>
                             <Text style={styles.modalTitle}>Privacidad y Seguridad</Text>
-                            <TouchableOpacity onPress={() => setPrivacyModalVisible(false)}>
+                            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cerrar" onPress={() => setPrivacyModalVisible(false)}>
                                 <Ionicons name="close" size={24} color={Colors.text} />
                             </TouchableOpacity>
                         </View>
@@ -408,7 +407,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             <Switch
                                 value={settings.publicProfile}
                                 onValueChange={() => handleToggleSetting('publicProfile')}
-                                trackColor={{ false: '#E0E0E0', true: Colors.primary }}
+                                trackColor={{ false: Colors.border, true: Colors.primary }}
                             />
                         </View>
 
@@ -420,7 +419,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                             <Switch
                                 value={settings.showPhone}
                                 onValueChange={() => handleToggleSetting('showPhone')}
-                                trackColor={{ false: '#E0E0E0', true: Colors.primary }}
+                                trackColor={{ false: Colors.border, true: Colors.primary }}
                             />
                         </View>
 
@@ -441,7 +440,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                     <View style={styles.modalContent}>
                         <View style={styles.modalHeader}>
                             <Text style={styles.modalTitle}>Ayuda y Soporte</Text>
-                            <TouchableOpacity onPress={() => setHelpModalVisible(false)}>
+                            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cerrar" onPress={() => setHelpModalVisible(false)}>
                                 <Ionicons name="close" size={24} color={Colors.text} />
                             </TouchableOpacity>
                         </View>
@@ -465,7 +464,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
                         </View>
 
                         <View style={styles.helpCard}>
-                            <Ionicons name="book-outline" size={22} color="#0288D1" />
+                            <Ionicons name="book-outline" size={22} color={Colors.info} />
                             <View style={{ marginLeft: 12, flex: 1 }}>
                                 <Text style={styles.helpCardTitle}>Guía para Modistas</Text>
                                 <Text style={styles.helpCardText}>Aprende a gestionar moldes, medidas y pagos</Text>
@@ -481,7 +480,7 @@ const SeamstressProfileScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#F7F8FA',
+        backgroundColor: Colors.background,
     },
     topHeader: {
         flexDirection: 'row',
@@ -492,11 +491,12 @@ const styles = StyleSheet.create({
         paddingBottom: 14,
     },
     screenTitle: {
+        fontWeight: '700',
         fontSize: 22,
-        fontWeight: 'bold',
         color: Colors.text,
     },
     scrollContent: {
+        paddingTop: 16,
         paddingBottom: 30,
     },
     centered: {
@@ -519,7 +519,7 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.05,
         shadowRadius: 6,
         borderWidth: 1,
-        borderColor: '#F0F0F0',
+        borderColor: Colors.background,
     },
     avatarWrapper: {
         marginBottom: 14,
@@ -528,7 +528,7 @@ const styles = StyleSheet.create({
         width: 86,
         height: 86,
         borderRadius: 43,
-        backgroundColor: '#3B2896',
+        backgroundColor: Colors.primary,
         justifyContent: 'center',
         alignItems: 'center',
     },
@@ -561,14 +561,14 @@ const styles = StyleSheet.create({
     },
     specialtyChip: {
         borderWidth: 1.5,
-        borderColor: '#3B2896',
+        borderColor: Colors.primary,
         borderRadius: 18,
         paddingHorizontal: 12,
         paddingVertical: 5,
         backgroundColor: '#FFFFFF',
     },
     specialtyChipText: {
-        color: '#3B2896',
+        color: Colors.primary,
         fontSize: 12,
         fontWeight: '600',
     },
@@ -590,7 +590,7 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.05,
         shadowRadius: 5,
         borderWidth: 1,
-        borderColor: '#F0F0F0',
+        borderColor: Colors.background,
     },
     statCol: {
         alignItems: 'center',
@@ -599,7 +599,7 @@ const styles = StyleSheet.create({
     statNumber: {
         fontSize: 18,
         fontWeight: 'bold',
-        color: '#3B2896',
+        color: Colors.primary,
         marginBottom: 3,
     },
     statLabel: {
@@ -609,7 +609,7 @@ const styles = StyleSheet.create({
     statDivider: {
         width: 1,
         height: 28,
-        backgroundColor: '#EEEEEE',
+        backgroundColor: Colors.border,
     },
 
     // TARJETA DE MENÚ
@@ -624,7 +624,7 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.05,
         shadowRadius: 5,
         borderWidth: 1,
-        borderColor: '#F0F0F0',
+        borderColor: Colors.background,
         overflow: 'hidden',
     },
     menuRow: {
@@ -646,7 +646,7 @@ const styles = StyleSheet.create({
     },
     menuSeparator: {
         height: 1,
-        backgroundColor: '#F5F5F7',
+        backgroundColor: Colors.background,
         marginHorizontal: 16,
     },
 
@@ -673,12 +673,12 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         marginBottom: 16,
         borderBottomWidth: 1,
-        borderBottomColor: '#F0F0F0',
+        borderBottomColor: Colors.background,
         paddingBottom: 10,
     },
     modalTitle: {
+        fontWeight: '700',
         fontSize: 18,
-        fontWeight: 'bold',
         color: Colors.text,
     },
     inputLabel: {
@@ -689,9 +689,9 @@ const styles = StyleSheet.create({
         marginTop: 10,
     },
     modalInput: {
-        backgroundColor: '#F7F8FA',
+        backgroundColor: Colors.background,
         borderWidth: 1,
-        borderColor: '#E8E8E8',
+        borderColor: Colors.border,
         borderRadius: 10,
         paddingHorizontal: 14,
         paddingVertical: 10,
@@ -721,7 +721,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         paddingVertical: 14,
         borderBottomWidth: 1,
-        borderBottomColor: '#F5F5F5',
+        borderBottomColor: Colors.background,
     },
     settingTitle: {
         fontSize: 14,
@@ -758,12 +758,12 @@ const styles = StyleSheet.create({
     helpCard: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F9F9FB',
+        backgroundColor: Colors.background,
         padding: 14,
         borderRadius: 12,
         marginBottom: 10,
         borderWidth: 1,
-        borderColor: '#EFEFEF',
+        borderColor: Colors.border,
     },
     helpCardTitle: {
         fontSize: 14,

@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
+import { Alert } from '../utils/Alert';
 import { Colors } from '../constants/Colors';
 import { MeasurementService } from '../services/MeasurementService';
 import { ClientService } from '../services/ClientService';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../components/Icon';
 
 const GARMENT_TYPES = [
     {
@@ -142,7 +143,7 @@ const AddMeasurementScreen = ({ navigation, route }) => {
         <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
                 <View style={styles.header}>
-                    <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigation.goBack()} style={styles.backButton}>
                         <Ionicons name="arrow-back" size={24} color={Colors.text} />
                     </TouchableOpacity>
                     <Text style={styles.headerTitle}>Registrar Medidas</Text>
@@ -214,7 +215,7 @@ const AddMeasurementScreen = ({ navigation, route }) => {
                                 <View key={field.key} style={styles.fieldContainer}>
                                     <Text style={styles.fieldLabel}>{field.label}</Text>
                                     <View style={styles.inputWrapper}>
-                                        <TextInput
+                                        <TextInput accessibilityLabel="0.0"
                                             style={styles.input}
                                             keyboardType="numeric"
                                             placeholder="0.0"
@@ -231,7 +232,7 @@ const AddMeasurementScreen = ({ navigation, route }) => {
                     {/* Notas adicionales */}
                     <View style={styles.section}>
                         <Text style={styles.label}>Notas o Especificaciones Adicionales</Text>
-                        <TextInput
+                        <TextInput accessibilityLabel="Entalle ceñido en cintura, manga 3/4"
                             style={styles.textArea}
                             placeholder="Ej. Entalle ceñido en cintura, manga 3/4..."
                             multiline
@@ -269,8 +270,8 @@ const styles = StyleSheet.create({
         borderBottomColor: Colors.border,
     },
     headerTitle: {
+        fontWeight: '700',
         fontSize: 18,
-        fontWeight: 'bold',
         color: Colors.text,
     },
     content: {

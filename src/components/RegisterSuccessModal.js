@@ -7,7 +7,7 @@ import {
     TouchableOpacity,
     Dimensions,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from './Icon';
 import { Colors } from '../constants/Colors';
 
 const { width } = Dimensions.get('window');
@@ -37,7 +37,7 @@ const RegisterSuccessModal = ({
                     {/* Glowing Icon Badge */}
                     <View style={styles.iconContainer}>
                         <View style={styles.iconPulse}>
-                            <Ionicons name="checkmark-circle" size={64} color="#10B981" />
+                            <Ionicons name="checkmark-circle" size={64} color={Colors.success} />
                         </View>
                     </View>
 
@@ -63,7 +63,7 @@ const RegisterSuccessModal = ({
                                 <Ionicons
                                     name={isSeamstress ? "cut-outline" : "person-outline"}
                                     size={13}
-                                    color={isSeamstress ? "#6D28D9" : "#0D9488"}
+                                    color={isSeamstress ? Colors.primary : Colors.info}
                                     style={{ marginRight: 4 }}
                                 />
                                 <Text style={[styles.roleBadgeText, isSeamstress ? styles.roleTextSeamstress : styles.roleTextCustomer]}>
@@ -76,14 +76,14 @@ const RegisterSuccessModal = ({
                     {/* Feature Highlight List */}
                     <View style={styles.featuresList}>
                         <View style={styles.featureItem}>
-                            <Ionicons name="shield-checkmark-outline" size={18} color="#10B981" style={styles.featureIcon} />
+                            <Ionicons name="shield-checkmark-outline" size={18} color={Colors.success} style={styles.featureIcon} />
                             <Text style={styles.featureText}>Base de datos conectada en tiempo real</Text>
                         </View>
                         <View style={styles.featureItem}>
                             <Ionicons
                                 name={isSeamstress ? "sparkles-outline" : "search-outline"}
                                 size={18}
-                                color="#3B2896"
+                                color={Colors.primary}
                                 style={styles.featureIcon}
                             />
                             <Text style={styles.featureText}>
@@ -151,22 +151,24 @@ const styles = StyleSheet.create({
         width: 80,
         height: 80,
         borderRadius: 40,
-        backgroundColor: '#ECFDF5',
+        backgroundColor: Colors.successSoft,
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: 3,
-        borderColor: '#A7F3D0',
+        borderColor: Colors.successSoft,
     },
     title: {
+
+        fontWeight: '700',
         fontSize: 22,
-        fontWeight: 'bold',
-        color: '#1E293B',
+
+        color: Colors.text,
         marginBottom: 6,
         textAlign: 'center',
     },
     subtitle: {
         fontSize: 14,
-        color: '#64748B',
+        color: Colors.textSecondary,
         textAlign: 'center',
         lineHeight: 20,
         marginBottom: 20,
@@ -175,19 +177,19 @@ const styles = StyleSheet.create({
     userCard: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F8FAFC',
+        backgroundColor: Colors.background,
         borderRadius: 16,
         padding: 14,
         width: '100%',
         marginBottom: 16,
         borderWidth: 1,
-        borderColor: '#E2E8F0',
+        borderColor: Colors.border,
     },
     avatar: {
         width: 48,
         height: 48,
         borderRadius: 24,
-        backgroundColor: '#3B2896',
+        backgroundColor: Colors.primary,
         alignItems: 'center',
         justifyContent: 'center',
         marginRight: 14,
@@ -203,12 +205,12 @@ const styles = StyleSheet.create({
     userName: {
         fontSize: 16,
         fontWeight: 'bold',
-        color: '#1E293B',
+        color: Colors.text,
         marginBottom: 2,
     },
     userEmail: {
         fontSize: 13,
-        color: '#64748B',
+        color: Colors.textSecondary,
         marginBottom: 6,
     },
     roleBadge: {
@@ -220,24 +222,24 @@ const styles = StyleSheet.create({
         borderRadius: 12,
     },
     roleBadgeSeamstress: {
-        backgroundColor: '#F3E8FF',
+        backgroundColor: Colors.primarySoft,
     },
     roleBadgeCustomer: {
-        backgroundColor: '#CCFBF1',
+        backgroundColor: Colors.successSoft,
     },
     roleBadgeText: {
         fontSize: 11,
         fontWeight: '700',
     },
     roleTextSeamstress: {
-        color: '#6D28D9',
+        color: Colors.primary,
     },
     roleTextCustomer: {
-        color: '#0D9488',
+        color: Colors.info,
     },
     featuresList: {
         width: '100%',
-        backgroundColor: '#FAFAFA',
+        backgroundColor: Colors.background,
         borderRadius: 12,
         padding: 12,
         marginBottom: 22,
@@ -252,19 +254,19 @@ const styles = StyleSheet.create({
     },
     featureText: {
         fontSize: 12.5,
-        color: '#475569',
+        color: Colors.textSecondary,
         flex: 1,
     },
     primaryButton: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#3B2896',
+        backgroundColor: Colors.primary,
         width: '100%',
         paddingVertical: 15,
         borderRadius: 14,
         elevation: 3,
-        shadowColor: '#3B2896',
+        shadowColor: Colors.primary,
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.3,
         shadowRadius: 6,
@@ -279,7 +281,7 @@ const styles = StyleSheet.create({
         paddingVertical: 6,
     },
     secondaryButtonText: {
-        color: '#64748B',
+        color: Colors.textSecondary,
         fontSize: 13,
         fontWeight: '600',
     },

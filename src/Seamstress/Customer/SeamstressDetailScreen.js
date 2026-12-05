@@ -10,60 +10,32 @@ import {
     StatusBar,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../../components/Icon';
 import { Colors } from '../../constants/Colors';
-import { supabase } from '../../services/supabaseClient';
+import { WorkshopService } from '../../services/WorkshopService';
 
 const SeamstressDetailScreen = ({ navigation, route }) => {
     const { seamstressId, seamstress: initialSeamstress } = route.params || {};
 
-    const [seamstress, setSeamstress] = useState(initialSeamstress || null);
-    const [loading, setLoading] = useState(!initialSeamstress);
+    // Lo que llega del mapa se muestra de inmediato; luego se refresca desde Supabase.
+    const [seamstress, setSeamstress] = useState(initialSeamstress?.specialties ? initialSeamstress : null);
+    const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         let isMounted = true;
 
         const loadSeamstressData = async () => {
             try {
-                if (seamstressId) {
-                    const { data: dbData, error } = await supabase
-                        .from('modistas')
-                        .select('*')
-                        .eq('id', seamstressId)
-                        .single();
-
-                    if (!error && dbData && isMounted) {
-                        const name = `${dbData.nombres || ''} ${dbData.apellidos || ''}`.trim() || dbData.email?.split('@')[0] || 'Modista Profesional';
-                        const address = (dbData.direccion || 'Taller de Costura')
-                            .replace(/GPS:.*?(\)|$)/g, '')
-                            .replace(/\[|\]/g, '')
-                            .trim();
-
-                        setSeamstress((prev) => ({
-                            ...prev,
-                            id: String(dbData.id),
-                            name,
-                            email: dbData.email || prev?.email || '',
-                            phone: dbData.telefono || prev?.phone || '+57 300 123 4567',
-                            address: address || prev?.address || 'Taller de Costura',
-                            specialty: dbData.especialidad || prev?.specialty || 'Moda Femenina y Alta Costura',
-                            description: dbData.descripcion || prev?.description || 'Especialista en confección a medida, vestidos de gala y arreglos de alta precisión.',
-                            experience: prev?.experience || '5+ años',
-                            completedProjects: prev?.completedProjects || 142,
-                            totalClients: prev?.totalClients || 98,
-                            specialtiesList: prev?.specialtiesList || [
-                                'Moda Femenina',
-                                'Vestidos de Gala',
-                                'Alta Costura',
-                                'Arreglos y Ajustes',
-                                'Patronaje a Medida',
-                                'Trajes Formales',
-                            ],
-                        }));
-                    }
+                const fresh = await WorkshopService.getById(seamstressId || initialSeamstress?.id);
+                if (fresh && isMounted) {
+                    // La distancia se calculó en el mapa con la ubicación del cliente.
+                    setSeamstress({
+                        ...fresh,
+                        distanceText: initialSeamstress?.distanceText || null,
+                    });
                 }
             } catch (err) {
-                console.error('Error cargando perfil de modista:', err);
+                if (__DEV__) console.warn('Error cargando perfil de modista:', err?.message);
             } finally {
                 if (isMounted) setLoading(false);
             }
@@ -76,22 +48,13 @@ const SeamstressDetailScreen = ({ navigation, route }) => {
         };
     }, [seamstressId]);
 
-    const seamstressData = seamstress || {
-        id: seamstressId || '1',
-        name: 'Bernarda Arnedo',
-        specialty: 'Moda Femenina y Alta Costura',
-        address: 'Taller de Costura, Bogotá',
-        phone: '+57 312 345 6789',
-        experience: '5+ años',
-        completedProjects: 142,
-        totalClients: 98,
-        description: 'Especialista en diseño y confección de vestidos de gala, trajes a medida y ajustes perfectos para cualquier ocasión.',
-        specialtiesList: ['Moda Femenina', 'Vestidos de Gala', 'Alta Costura', 'Arreglos y Ajustes', 'Patronaje a Medida', 'Trajes Formales'],
-    };
+    const seamstressData = seamstress;
+    const directionsUrl = WorkshopService.directionsUrl(seamstressData);
+    const phoneUrl = WorkshopService.phoneUrl(seamstressData);
 
     const handleCall = () => {
-        if (seamstressData?.phone) {
-            Linking.openURL(`tel:${seamstressData.phone.replace(/\s+/g, '')}`).catch(() => {});
+        if (phoneUrl) {
+            Linking.openURL(phoneUrl).catch(() => {});
         }
     };
 
@@ -116,8 +79,23 @@ const SeamstressDetailScreen = ({ navigation, route }) => {
     if (loading && !seamstress) {
         return (
             <SafeAreaView style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color={Colors.primary || '#3B2896'} />
+                <ActivityIndicator size="large" color={Colors.primary} />
                 <Text style={styles.loadingText}>Cargando perfil de la modista...</Text>
+            </SafeAreaView>
+        );
+    }
+
+    if (!seamstress) {
+        return (
+            <SafeAreaView style={styles.loadingContainer}>
+                <Ionicons name="person-circle-outline" size={48} color={Colors.textMuted} />
+                <Text style={styles.loadingText}>No pudimos cargar el perfil de esta modista.</Text>
+                <TouchableOpacity
+                    style={[styles.mainActionBtn, styles.chatActionBtn, { marginTop: 16, paddingHorizontal: 24 }]}
+                    onPress={() => navigation.goBack()}
+                >
+                    <Text style={styles.chatActionBtnText}>Volver</Text>
+                </TouchableOpacity>
             </SafeAreaView>
         );
     }
@@ -130,7 +108,7 @@ const SeamstressDetailScreen = ({ navigation, route }) => {
                 {/* Hero Header Banner */}
                 <View style={styles.heroBanner}>
                     <SafeAreaView edges={['top']} style={styles.heroTopBar}>
-                        <TouchableOpacity
+                        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver"
                             style={styles.heroIconButton}
                             onPress={() => navigation.goBack()}
                             activeOpacity={0.8}
@@ -160,7 +138,13 @@ const SeamstressDetailScreen = ({ navigation, route }) => {
 
                     {/* Nombre y Especialidad */}
                     <Text style={styles.heroName}>{seamstressData.name}</Text>
-                    <Text style={styles.heroSpecialty}>{seamstressData.specialty}</Text>
+                    {!!(seamstressData.workshopName || seamstressData.specialty) && (
+                        <Text style={styles.heroSpecialty}>
+                            {seamstressData.workshopName && seamstressData.workshopName !== seamstressData.name
+                                ? seamstressData.workshopName
+                                : seamstressData.specialty}
+                        </Text>
+                    )}
                 </View>
 
                 {/* Main Action Buttons (Call & Chat) */}
@@ -174,89 +158,90 @@ const SeamstressDetailScreen = ({ navigation, route }) => {
                         <Text style={styles.chatActionBtnText}>Chatear con Modista</Text>
                     </TouchableOpacity>
 
-                    <TouchableOpacity
-                        style={[styles.mainActionBtn, styles.callActionBtn]}
-                        onPress={handleCall}
-                        activeOpacity={0.88}
-                    >
-                        <Ionicons name="call" size={20} color="#3B2896" />
-                    </TouchableOpacity>
+                    {phoneUrl && (
+                        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Llamar"
+                            style={[styles.mainActionBtn, styles.callActionBtn]}
+                            onPress={handleCall}
+                            activeOpacity={0.88}
+                        >
+                            <Ionicons name="call" size={20} color={Colors.primary} />
+                        </TouchableOpacity>
+                    )}
                 </View>
 
-                {/* Métricas Clave (Stats Row) */}
-                <View style={styles.statsCard}>
-                    <View style={styles.statBox}>
-                        <View style={[styles.statIconCircle, { backgroundColor: '#EEF2FF' }]}>
-                            <Ionicons name="people" size={20} color="#3B2896" />
-                        </View>
-                        <Text style={styles.statVal}>{seamstressData.totalClients || 98}</Text>
-                        <Text style={styles.statLbl}>Clientes</Text>
+                {/* Datos reales: disponibilidad y distancia (si se conoce) */}
+                <View style={styles.factsRow}>
+                    <View style={[styles.factPill, { backgroundColor: seamstressData.available ? Colors.successSoft : Colors.warningSoft }]}>
+                        <View style={[styles.factDot, { backgroundColor: seamstressData.available ? Colors.success : Colors.warning }]} />
+                        <Text style={[styles.factText, { color: seamstressData.available ? Colors.success : Colors.warning }]}>
+                            {seamstressData.available ? 'Recibe pedidos' : 'No recibe pedidos por ahora'}
+                        </Text>
                     </View>
-
-                    <View style={styles.statDivider} />
-
-                    <View style={styles.statBox}>
-                        <View style={[styles.statIconCircle, { backgroundColor: '#F0FDF4' }]}>
-                            <Ionicons name="cut" size={20} color="#10B981" />
+                    {!!seamstressData.distanceText && (
+                        <View style={[styles.factPill, { backgroundColor: Colors.accentSoft }]}>
+                            <Ionicons name="navigate" size={13} color={Colors.accent} style={{ marginRight: 4 }} />
+                            <Text style={[styles.factText, { color: Colors.accent }]}>A {seamstressData.distanceText}</Text>
                         </View>
-                        <Text style={styles.statVal}>{seamstressData.completedProjects || 142}</Text>
-                        <Text style={styles.statLbl}>Confecciones</Text>
-                    </View>
-
-                    <View style={styles.statDivider} />
-
-                    <View style={styles.statBox}>
-                        <View style={[styles.statIconCircle, { backgroundColor: '#FEF3C7' }]}>
-                            <Ionicons name="ribbon" size={20} color="#D97706" />
-                        </View>
-                        <Text style={styles.statVal}>{seamstressData.experience || '5+ años'}</Text>
-                        <Text style={styles.statLbl}>Experiencia</Text>
-                    </View>
+                    )}
                 </View>
 
                 {/* Dirección / Ubicación */}
-                {seamstressData.address && (
+                <View style={styles.sectionCard}>
+                    <View style={styles.sectionHeaderRow}>
+                        <View style={[styles.sectionHeaderIconCircle, { backgroundColor: Colors.primarySoft }]}>
+                            <Ionicons name="location" size={18} color={Colors.primary} />
+                        </View>
+                        <Text style={styles.sectionTitle}>Ubicación</Text>
+                    </View>
+                    <Text style={styles.locationAddress}>
+                        {seamstressData.address || 'Aún no registró la dirección de su taller. Puedes preguntarle por chat.'}
+                    </Text>
+                    {directionsUrl && (
+                        <TouchableOpacity
+                            style={styles.directionsBtn}
+                            onPress={() => Linking.openURL(directionsUrl).catch(() => {})}
+                            accessibilityRole="link"
+                            activeOpacity={0.85}
+                        >
+                            <Ionicons name="navigate-outline" size={17} color={Colors.primary} />
+                            <Text style={styles.directionsBtnText}>Cómo llegar</Text>
+                        </TouchableOpacity>
+                    )}
+                </View>
+
+                {/* Sobre la Modista */}
+                {!!seamstressData.description && (
                     <View style={styles.sectionCard}>
                         <View style={styles.sectionHeaderRow}>
-                            <View style={[styles.sectionHeaderIconCircle, { backgroundColor: '#EEF2FF' }]}>
-                                <Ionicons name="location" size={18} color="#3B2896" />
+                            <View style={[styles.sectionHeaderIconCircle, { backgroundColor: Colors.accentSoft }]}>
+                                <Ionicons name="sparkles" size={18} color={Colors.accent} />
                             </View>
-                            <Text style={styles.sectionTitle}>Ubicación</Text>
+                            <Text style={styles.sectionTitle}>Sobre la Modista</Text>
                         </View>
-                        <Text style={styles.locationAddress}>{seamstressData.address}</Text>
+                        <Text style={styles.descriptionText}>
+                            {seamstressData.description}
+                        </Text>
                     </View>
                 )}
 
-                {/* Sobre la Modista */}
-                <View style={styles.sectionCard}>
-                    <View style={styles.sectionHeaderRow}>
-                        <View style={[styles.sectionHeaderIconCircle, { backgroundColor: '#FDF2F8' }]}>
-                            <Ionicons name="sparkles" size={18} color="#DB2777" />
-                        </View>
-                        <Text style={styles.sectionTitle}>Sobre la Modista</Text>
-                    </View>
-                    <Text style={styles.descriptionText}>
-                        {seamstressData.description}
-                    </Text>
-                </View>
-
                 {/* Especialidades */}
-                <View style={styles.sectionCard}>
-                    <View style={styles.sectionHeaderRow}>
-                        <View style={[styles.sectionHeaderIconCircle, { backgroundColor: '#F0F9FF' }]}>
-                            <Ionicons name="pricetags" size={18} color="#0284C7" />
-                        </View>
-                        <Text style={styles.sectionTitle}>Especialidades y Servicios</Text>
-                    </View>
-                    <View style={styles.tagsContainer}>
-                        {(seamstressData.specialtiesList || []).map((spec, idx) => (
-                            <View key={idx} style={styles.specChip}>
-                                <Ionicons name="sparkles-outline" size={13} color="#3B2896" style={{ marginRight: 5 }} />
-                                <Text style={styles.specChipText}>{spec}</Text>
+                {(seamstressData.specialties || []).length > 0 && (
+                    <View style={styles.sectionCard}>
+                        <View style={styles.sectionHeaderRow}>
+                            <View style={[styles.sectionHeaderIconCircle, { backgroundColor: Colors.primarySoft }]}>
+                                <Ionicons name="pricetags" size={18} color={Colors.primary} />
                             </View>
-                        ))}
+                            <Text style={styles.sectionTitle}>Especialidades y Servicios</Text>
+                        </View>
+                        <View style={styles.tagsContainer}>
+                            {seamstressData.specialties.map((spec) => (
+                                <View key={spec} style={styles.specChip}>
+                                    <Text style={styles.specChipText}>{spec}</Text>
+                                </View>
+                            ))}
+                        </View>
                     </View>
-                </View>
+                )}
             </ScrollView>
         </View>
     );
@@ -265,7 +250,7 @@ const SeamstressDetailScreen = ({ navigation, route }) => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#F8FAFC',
+        backgroundColor: Colors.background,
     },
     loadingContainer: {
         flex: 1,
@@ -276,21 +261,21 @@ const styles = StyleSheet.create({
     loadingText: {
         marginTop: 12,
         fontSize: 15,
-        color: '#64748B',
+        color: Colors.textSecondary,
         fontWeight: '600',
     },
     scrollContent: {
         paddingBottom: 60,
     },
     heroBanner: {
-        backgroundColor: '#3B2896',
+        backgroundColor: Colors.primary,
         paddingHorizontal: 20,
         paddingBottom: 28,
         borderBottomLeftRadius: 30,
         borderBottomRightRadius: 30,
         alignItems: 'center',
         elevation: 6,
-        shadowColor: '#3B2896',
+        shadowColor: Colors.primary,
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.3,
         shadowRadius: 10,
@@ -329,7 +314,7 @@ const styles = StyleSheet.create({
         width: 88,
         height: 88,
         borderRadius: 44,
-        backgroundColor: '#5B46E8',
+        backgroundColor: Colors.primary,
         justifyContent: 'center',
         alignItems: 'center',
         borderWidth: 3,
@@ -348,7 +333,7 @@ const styles = StyleSheet.create({
     },
     heroSpecialty: {
         fontSize: 14,
-        color: '#E0E7FF',
+        color: Colors.primarySoft,
         marginTop: 4,
         textAlign: 'center',
         fontWeight: '500',
@@ -369,7 +354,7 @@ const styles = StyleSheet.create({
     chatActionBtn: {
         flex: 1,
         flexDirection: 'row',
-        backgroundColor: '#3B2896',
+        backgroundColor: Colors.primary,
     },
     chatActionBtnText: {
         color: '#FFFFFF',
@@ -378,9 +363,48 @@ const styles = StyleSheet.create({
     },
     callActionBtn: {
         width: 52,
-        backgroundColor: '#EEF2FF',
+        backgroundColor: Colors.primarySoft,
         borderWidth: 1,
-        borderColor: '#C7D2FE',
+        borderColor: Colors.primaryMuted,
+    },
+    factsRow: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginHorizontal: 20,
+        marginTop: 16,
+    },
+    factPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 12,
+        paddingVertical: 7,
+        borderRadius: 999,
+    },
+    factDot: {
+        width: 7,
+        height: 7,
+        borderRadius: 4,
+        marginRight: 6,
+    },
+    factText: {
+        fontSize: 13,
+        fontWeight: '700',
+    },
+    directionsBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        marginTop: 12,
+        minHeight: 44,
+        borderRadius: 12,
+        backgroundColor: Colors.primarySoft,
+    },
+    directionsBtnText: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: Colors.primary,
     },
     statsCard: {
         flexDirection: 'row',
@@ -411,16 +435,16 @@ const styles = StyleSheet.create({
     statVal: {
         fontSize: 16,
         fontWeight: 'bold',
-        color: '#1E293B',
+        color: Colors.text,
     },
     statLbl: {
         fontSize: 11,
-        color: '#64748B',
+        color: Colors.textSecondary,
         marginTop: 2,
     },
     statDivider: {
         width: 1,
-        backgroundColor: '#F1F5F9',
+        backgroundColor: Colors.background,
         marginVertical: 6,
     },
     sectionCard: {
@@ -451,17 +475,17 @@ const styles = StyleSheet.create({
     sectionTitle: {
         fontSize: 16,
         fontWeight: 'bold',
-        color: '#1E293B',
+        color: Colors.text,
     },
     locationAddress: {
         fontSize: 14,
         fontWeight: '500',
-        color: '#334155',
+        color: Colors.text,
         lineHeight: 20,
     },
     descriptionText: {
         fontSize: 14,
-        color: '#475569',
+        color: Colors.textSecondary,
         lineHeight: 22,
     },
     tagsContainer: {
@@ -472,17 +496,17 @@ const styles = StyleSheet.create({
     specChip: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#F5F3FF',
+        backgroundColor: Colors.primarySoft,
         paddingHorizontal: 12,
         paddingVertical: 7,
         borderRadius: 20,
         borderWidth: 1,
-        borderColor: '#DDD6FE',
+        borderColor: Colors.primaryMuted,
     },
     specChipText: {
         fontSize: 12,
         fontWeight: '600',
-        color: '#3B2896',
+        color: Colors.primary,
     },
 });
 

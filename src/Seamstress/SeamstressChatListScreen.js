@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../components/Icon';
 import { useFocusEffect } from '@react-navigation/native';
-import { Colors } from '../constants/Colors';
+import { Colors, tintFor } from '../constants/Colors';
+import ScreenHeader from '../components/ScreenHeader';
+import HeaderSearch from '../components/HeaderSearch';
+import PressableScale from '../components/PressableScale';
 import { useAuth } from '../context/AuthContext';
 import { ChatService } from '../services/ChatService';
 
@@ -52,9 +55,13 @@ const SeamstressChatListScreen = ({ navigation }) => {
         (conv.lastMessage || '').toLowerCase().includes(searchText.toLowerCase())
     );
 
-    const renderConversation = ({ item }) => (
-        <TouchableOpacity
+    const renderConversation = ({ item }) => {
+        const tint = tintFor(item.clientName || 'Cliente');
+        return (
+        <PressableScale
             style={styles.conversationItem}
+            scaleTo={0.98}
+            accessibilityLabel={`Conversación con ${item.clientName || 'Cliente'}${item.unreadCount > 0 ? `, ${item.unreadCount} sin leer` : ''}`}
             onPress={() =>
                 navigation.navigate('ChatScreen', {
                     clientId: item.clientId,
@@ -64,10 +71,9 @@ const SeamstressChatListScreen = ({ navigation }) => {
             }
         >
             <View style={styles.avatarContainer}>
-                <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{(item.clientName || 'C')[0].toUpperCase()}</Text>
+                <View style={[styles.avatar, { backgroundColor: tint.soft }]}>
+                    <Text style={[styles.avatarText, { color: tint.solid }]}>{(item.clientName || 'C')[0].toUpperCase()}</Text>
                 </View>
-                <View style={styles.activeIndicator} />
             </View>
 
             <View style={styles.conversationContent}>
@@ -86,27 +92,20 @@ const SeamstressChatListScreen = ({ navigation }) => {
                     )}
                 </View>
             </View>
-        </TouchableOpacity>
-    );
+        </PressableScale>
+        );
+    };
+
+    const unread = conversations.reduce((n, c) => n + (c.unreadCount || 0), 0);
 
     return (
-        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-            <View style={styles.header}>
-                <Text style={styles.headerTitle}>Mensajes con Clientes</Text>
-            </View>
-
-            <View style={styles.searchContainer}>
-                <View style={styles.searchInputContainer}>
-                    <Ionicons name="search" size={20} color={Colors.textSecondary} style={styles.searchIcon} />
-                    <TextInput
-                        style={styles.searchInput}
-                        placeholder="Buscar conversaciones..."
-                        value={searchText}
-                        onChangeText={setSearchText}
-                        placeholderTextColor={Colors.textSecondary}
-                    />
-                </View>
-            </View>
+        <SafeAreaView style={styles.container} edges={['left', 'right']}>
+            <ScreenHeader
+                title="Mensajes"
+                subtitle={unread > 0 ? `${unread} ${unread === 1 ? 'mensaje sin leer' : 'mensajes sin leer'}` : 'Conversaciones con tus clientes'}
+            >
+                <HeaderSearch value={searchText} onChangeText={setSearchText} placeholder="Buscar conversaciones" />
+            </ScreenHeader>
 
             {loading && !refreshing ? (
                 <View style={styles.loadingContainer}>
@@ -148,8 +147,9 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.surface,
     },
     headerTitle: {
+
+        fontWeight: '700',
         fontSize: 20,
-        fontWeight: 'bold',
         color: Colors.text,
     },
     searchContainer: {
@@ -157,7 +157,7 @@ const styles = StyleSheet.create({
         paddingVertical: 12,
         backgroundColor: Colors.surface,
         borderBottomWidth: 1,
-        borderBottomColor: '#F0F0F0',
+        borderBottomColor: Colors.background,
     },
     searchInputContainer: {
         flexDirection: 'row',
@@ -177,32 +177,37 @@ const styles = StyleSheet.create({
     },
     conversationsList: {
         flex: 1,
+        paddingTop: 14,
+        paddingHorizontal: 16,
     },
     conversationItem: {
         flexDirection: 'row',
         paddingVertical: 14,
-        paddingHorizontal: 20,
-        borderBottomWidth: 1,
-        borderBottomColor: '#F0F0F0',
+        paddingHorizontal: 14,
+        marginBottom: 10,
+        borderRadius: 18,
         backgroundColor: Colors.surface,
         alignItems: 'center',
+        shadowColor: Colors.primary,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 10,
+        elevation: 2,
     },
     avatarContainer: {
         marginRight: 14,
         position: 'relative',
     },
     avatar: {
-        width: 46,
-        height: 46,
-        borderRadius: 23,
-        backgroundColor: Colors.primary,
+        width: 48,
+        height: 48,
+        borderRadius: 16,
         justifyContent: 'center',
         alignItems: 'center',
     },
     avatarText: {
-        fontSize: 18,
+        fontSize: 19,
         fontWeight: 'bold',
-        color: Colors.surface,
     },
     activeIndicator: {
         position: 'absolute',
@@ -246,16 +251,16 @@ const styles = StyleSheet.create({
         marginRight: 8,
     },
     unreadBadge: {
-        backgroundColor: Colors.primary,
+        backgroundColor: Colors.accent,
         borderRadius: 10,
-        minWidth: 18,
-        height: 18,
+        minWidth: 20,
+        height: 20,
         justifyContent: 'center',
         alignItems: 'center',
         paddingHorizontal: 5,
     },
     unreadCount: {
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: 'bold',
         color: Colors.surface,
     },

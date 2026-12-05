@@ -11,11 +11,11 @@ import {
     ActivityIndicator,
     Modal,
     Linking,
-    Alert,
 } from 'react-native';
+import { Alert } from '../../utils/Alert';
 import { Colors } from '../../constants/Colors';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '../../components/Icon';
 import { useAuth } from '../../context/AuthContext';
 import { ChatService } from '../../services/ChatService';
 
@@ -125,15 +125,22 @@ const ChatScreen = ({ navigation, route }) => {
 
     const handleCall = () => {
         setOptionsModalVisible(false);
-        const phone = seamstressPhone || '+573001234567';
-        Linking.openURL(`tel:${phone.replace(/\s+/g, '')}`).catch(() => {
+        if (!seamstressPhone) {
+            Alert.alert('Sin teléfono', 'Esta modista no registró un número de teléfono. Escríbele por aquí.');
+            return;
+        }
+        Linking.openURL(`tel:${seamstressPhone.replace(/[^\d+]/g, '')}`).catch(() => {
             Alert.alert('No disponible', 'No se pudo abrir la aplicación de llamadas.');
         });
     };
 
     const handleWhatsApp = () => {
         setOptionsModalVisible(false);
-        const phone = (seamstressPhone || '573001234567').replace(/[^0-9]/g, '');
+        if (!seamstressPhone) {
+            Alert.alert('Sin teléfono', 'Esta modista no registró un número de WhatsApp. Escríbele por aquí.');
+            return;
+        }
+        const phone = seamstressPhone.replace(/[^0-9]/g, '');
         const cleanPhone = phone.startsWith('57') ? phone : `57${phone}`;
         const url = `whatsapp://send?phone=${cleanPhone}&text=${encodeURIComponent(`Hola ${seamstressName}, te escribo desde la app Hemly.`)}`;
         Linking.openURL(url).catch(() => {
@@ -178,7 +185,7 @@ const ChatScreen = ({ navigation, route }) => {
         <SafeAreaView style={styles.container}>
             {/* Cabecera del Chat */}
             <View style={styles.header}>
-                <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Volver" onPress={() => navigation.goBack()} style={styles.backButton}>
                     <Ionicons name="arrow-back" size={24} color={Colors.text} />
                 </TouchableOpacity>
 
@@ -205,7 +212,7 @@ const ChatScreen = ({ navigation, route }) => {
                             <Text style={styles.title}>{seamstressName || 'Modista'}</Text>
                             <Ionicons name="chevron-forward" size={14} color={Colors.primary} style={{ marginLeft: 3 }} />
                         </View>
-                        <Text style={styles.onlineStatus}>En línea • Ver perfil</Text>
+                        <Text style={styles.onlineStatus}>Modista • Ver perfil</Text>
                     </View>
                 </TouchableOpacity>
 
@@ -257,8 +264,8 @@ const ChatScreen = ({ navigation, route }) => {
                         </TouchableOpacity>
 
                         <TouchableOpacity style={styles.optionItem} onPress={handleCall}>
-                            <View style={[styles.optionIconBox, { backgroundColor: '#EEF2FF' }]}>
-                                <Ionicons name="call-outline" size={20} color="#3B2896" />
+                            <View style={[styles.optionIconBox, { backgroundColor: Colors.primarySoft }]}>
+                                <Ionicons name="call-outline" size={20} color={Colors.primary} />
                             </View>
                             <View style={styles.optionTextBox}>
                                 <Text style={styles.optionTitle}>Llamar por Teléfono</Text>
@@ -267,8 +274,8 @@ const ChatScreen = ({ navigation, route }) => {
                         </TouchableOpacity>
 
                         <TouchableOpacity style={styles.optionItem} onPress={handleWhatsApp}>
-                            <View style={[styles.optionIconBox, { backgroundColor: '#ECFDF5' }]}>
-                                <Ionicons name="logo-whatsapp" size={20} color="#10B981" />
+                            <View style={[styles.optionIconBox, { backgroundColor: Colors.successSoft }]}>
+                                <Ionicons name="logo-whatsapp" size={20} color={Colors.success} />
                             </View>
                             <View style={styles.optionTextBox}>
                                 <Text style={styles.optionTitle}>Enviar WhatsApp</Text>
@@ -277,11 +284,11 @@ const ChatScreen = ({ navigation, route }) => {
                         </TouchableOpacity>
 
                         <TouchableOpacity style={styles.optionItem} onPress={handleClearChat}>
-                            <View style={[styles.optionIconBox, { backgroundColor: '#FEF2F2' }]}>
-                                <Ionicons name="trash-outline" size={20} color="#DC2626" />
+                            <View style={[styles.optionIconBox, { backgroundColor: Colors.errorSoft }]}>
+                                <Ionicons name="trash-outline" size={20} color={Colors.error} />
                             </View>
                             <View style={styles.optionTextBox}>
-                                <Text style={[styles.optionTitle, { color: '#DC2626' }]}>Vaciar Conversación</Text>
+                                <Text style={[styles.optionTitle, { color: Colors.error }]}>Vaciar Conversación</Text>
                                 <Text style={styles.optionSub}>Borrar mensajes de la pantalla</Text>
                             </View>
                         </TouchableOpacity>
@@ -325,7 +332,7 @@ const ChatScreen = ({ navigation, route }) => {
             {/* Entrada de Mensaje */}
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={10}>
                 <View style={styles.inputContainer}>
-                    <TextInput
+                    <TextInput accessibilityLabel="Escribe un mensaje a la modista"
                         style={styles.input}
                         value={input}
                         onChangeText={setInput}
@@ -333,7 +340,7 @@ const ChatScreen = ({ navigation, route }) => {
                         placeholderTextColor={Colors.textSecondary}
                         multiline
                     />
-                    <TouchableOpacity
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Enviar mensaje"
                         style={[styles.sendButton, !input.trim() && styles.sendButtonDisabled]}
                         onPress={sendMessage}
                         disabled={!input.trim()}
@@ -436,7 +443,7 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.surface,
         borderBottomLeftRadius: 4,
         borderWidth: 1,
-        borderColor: '#E8E8E8',
+        borderColor: Colors.border,
     },
     msgText: {
         fontSize: 15,
@@ -529,17 +536,17 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         paddingBottom: 16,
         borderBottomWidth: 1,
-        borderBottomColor: '#F1F5F9',
+        borderBottomColor: Colors.background,
         marginBottom: 8,
     },
     popupTitle: {
         fontSize: 17,
         fontWeight: 'bold',
-        color: '#1E293B',
+        color: Colors.text,
     },
     popupSubtitle: {
         fontSize: 12,
-        color: '#64748B',
+        color: Colors.textSecondary,
         marginTop: 2,
     },
     optionItem: {
@@ -563,24 +570,24 @@ const styles = StyleSheet.create({
     optionTitle: {
         fontSize: 15,
         fontWeight: '600',
-        color: '#1E293B',
+        color: Colors.text,
     },
     optionSub: {
         fontSize: 12,
-        color: '#64748B',
+        color: Colors.textSecondary,
         marginTop: 1,
     },
     closeOptionBtn: {
         marginTop: 12,
         paddingVertical: 12,
-        backgroundColor: '#F1F5F9',
+        backgroundColor: Colors.background,
         borderRadius: 12,
         alignItems: 'center',
     },
     closeOptionText: {
         fontSize: 14,
         fontWeight: '600',
-        color: '#475569',
+        color: Colors.textSecondary,
     },
 });
 
