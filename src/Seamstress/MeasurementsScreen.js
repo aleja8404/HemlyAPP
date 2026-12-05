@@ -49,7 +49,7 @@ const entriesOf = (values = {}) =>
         ([key, v]) => key !== 'notas' && v !== null && v !== undefined && v !== ''
     );
 
-const MeasurementCard = ({ item, clientName }) => {
+const MeasurementCard = ({ item, clientName, onEdit, onDelete }) => {
     const [expanded, setExpanded] = useState(false);
     const garment = garmentFor(item.garmentType);
     const entries = entriesOf(item.values);
@@ -71,8 +71,23 @@ const MeasurementCard = ({ item, clientName }) => {
                     <Text style={styles.cardTitle} numberOfLines={1}>{title}</Text>
                     <Text style={styles.cardDate}>
                         {clientName ? `${clientName} · ` : ''}{formatDate(item.date)}
+                        {item.synced === false ? ' · sin subir' : ''}
                     </Text>
                 </View>
+                <PressableScale
+                    onPress={() => onEdit(item)}
+                    accessibilityLabel={`Editar medidas de ${title}`}
+                    style={styles.smallBtn}
+                >
+                    <Icon name="create" size={16} color={Colors.primary} />
+                </PressableScale>
+                <PressableScale
+                    onPress={() => onDelete(item)}
+                    accessibilityLabel={`Eliminar medidas de ${title}`}
+                    style={styles.smallBtn}
+                >
+                    <Icon name="trash" size={16} color={Colors.error} />
+                </PressableScale>
             </View>
 
             {visible.length > 0 ? (
@@ -149,7 +164,36 @@ const MeasurementsScreen = ({ navigation, route }) => {
         }, [clientId])
     );
 
-    const client = clientId ? clients[clientId] : null;
+    // Si la clienta no está en la libreta de este teléfono, se usa el nombre guardado con la medida.
+    const client = clientId
+        ? clients[clientId] ||
+          (measurements[0]?.clientName ? { name: measurements[0].clientName } : null)
+        : null;
+
+    const handleEdit = (item) => navigation.navigate('AddMeasurement', { measurement: item });
+
+    const handleDelete = (item) => {
+        const label = garmentFor(item.garmentType)?.label || item.garmentType || 'esta prenda';
+        Alert.alert(
+            'Eliminar medidas',
+            `¿Eliminar las medidas de ${label} del ${formatDate(item.date)}? No se puede deshacer.`,
+            [
+                { text: 'Cancelar', style: 'cancel' },
+                {
+                    text: 'Eliminar',
+                    style: 'destructive',
+                    onPress: async () => {
+                        try {
+                            await MeasurementService.deleteMeasurement(item.id);
+                            setMeasurements((list) => list.filter((m) => m.id !== item.id));
+                        } catch {
+                            Alert.alert('No se pudo eliminar', 'Revisa tu conexión e intenta de nuevo.');
+                        }
+                    },
+                },
+            ]
+        );
+    };
 
     const handleShare = async () => {
         if (measurements.length === 0) {
@@ -234,7 +278,9 @@ const MeasurementsScreen = ({ navigation, route }) => {
                     renderItem={({ item }) => (
                         <MeasurementCard
                             item={item}
-                            clientName={clientId ? null : clients[String(item.clientId)]?.name}
+                            clientName={clientId ? null : clients[String(item.clientId)]?.name || item.clientName}
+                            onEdit={handleEdit}
+                            onDelete={handleDelete}
                         />
                     )}
                     contentContainerStyle={styles.list}
@@ -367,6 +413,14 @@ const styles = StyleSheet.create({
     },
     cardImage: { width: 44, height: 44 },
     cardTitleWrap: { flex: 1, minWidth: 0 },
+    smallBtn: {
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        backgroundColor: Colors.surfaceMuted,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
     cardTitle: { ...Fonts.bold, fontSize: 16, color: Colors.primary },
     cardDate: { ...Fonts.regular, fontSize: 12, color: MUTED, marginTop: 1 },
 

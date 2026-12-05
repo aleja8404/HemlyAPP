@@ -93,15 +93,22 @@ const MeasureField = ({ label, value, onChangeText }) => {
 };
 
 const AddMeasurementScreen = ({ navigation, route }) => {
+    // Con route.params.measurement se edita una toma existente.
+    const editing = route.params?.measurement || null;
+    const { notas: editingNotes = '', ...editingValues } = editing?.values || {};
+
     const [clients, setClients] = useState([]);
     const [loadingClients, setLoadingClients] = useState(true);
-    const [clientId, setClientId] = useState(route.params?.clientId || null);
+    const [clientId, setClientId] = useState(editing?.clientId || route.params?.clientId || null);
     const [pickerOpen, setPickerOpen] = useState(false);
     const [search, setSearch] = useState('');
 
-    const [garmentId, setGarmentId] = useState(GARMENT_TYPES[0].id);
-    const [values, setValues] = useState({});
-    const [notes, setNotes] = useState('');
+    const [garmentId, setGarmentId] = useState(
+        (editing && GARMENT_TYPES.some((g) => g.id === editing.garmentType) && editing.garmentType) ||
+        GARMENT_TYPES[0].id
+    );
+    const [values, setValues] = useState(editingValues);
+    const [notes, setNotes] = useState(editingNotes);
     const [notesFocused, setNotesFocused] = useState(false);
     const [saving, setSaving] = useState(false);
 
@@ -115,7 +122,9 @@ const AddMeasurementScreen = ({ navigation, route }) => {
     }, []);
 
     const garment = GARMENT_TYPES.find((g) => g.id === garmentId) || GARMENT_TYPES[0];
-    const client = clients.find((c) => String(c.id) === String(clientId));
+    const client =
+        clients.find((c) => String(c.id) === String(clientId)) ||
+        (editing?.clientName ? { id: editing.clientId, name: editing.clientName } : null);
 
     const filteredClients = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -145,11 +154,22 @@ const AddMeasurementScreen = ({ navigation, route }) => {
         setSaving(true);
         try {
             if (notes.trim()) garmentValues.notas = notes.trim();
+
+            if (editing) {
+                await MeasurementService.updateMeasurement(editing.id, {
+                    garmentType: garment.id,
+                    values: garmentValues,
+                    clientName: client?.name,
+                });
+                navigation.goBack();
+                return;
+            }
+
             await MeasurementService.addMeasurement({
                 clientId,
+                clientName: client?.name,
                 garmentType: garment.id,
                 values: garmentValues,
-                name: `Toma de medidas - ${garment.id}`,
             });
             route.params?.onGoBack?.();
             // Al guardar se muestra el historial de ese cliente.
@@ -184,6 +204,7 @@ const AddMeasurementScreen = ({ navigation, route }) => {
 
                         <PressableScale
                             onPress={() => setPickerOpen(true)}
+                            disabled={!!editing}
                             accessibilityLabel={client ? `Cliente: ${client.name}. Cambiar cliente` : 'Elegir cliente'}
                             style={styles.clientChip}
                         >
@@ -205,8 +226,12 @@ const AddMeasurementScreen = ({ navigation, route }) => {
                     </View>
 
                     {/* Encabezado */}
-                    <Text style={styles.title} accessibilityRole="header">Tomar medidas</Text>
-                    <Text style={styles.subtitle}>Selecciona la prenda y anota en centímetros</Text>
+                    <Text style={styles.title} accessibilityRole="header">
+                        {editing ? 'Editar medidas' : 'Tomar medidas'}
+                    </Text>
+                    <Text style={styles.subtitle}>
+                        {editing ? 'Corrige las medidas y guarda los cambios' : 'Selecciona la prenda y anota en centímetros'}
+                    </Text>
 
                     {/* Prendas */}
                     <ScrollView
@@ -283,7 +308,7 @@ const AddMeasurementScreen = ({ navigation, route }) => {
                         {saving ? (
                             <ActivityIndicator color="#FFFFFF" />
                         ) : (
-                            <Text style={styles.ctaText}>Guardar medidas</Text>
+                            <Text style={styles.ctaText}>{editing ? 'Guardar cambios' : 'Guardar medidas'}</Text>
                         )}
                     </PressableScale>
                 </View>
