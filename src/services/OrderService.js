@@ -3,6 +3,11 @@ import { supabase } from './supabaseClient';
 
 const ORDERS_KEY = '@hemly_orders';
 
+// Estado del pedido en Supabase <-> texto que muestra la app.
+const STATUS_LABEL = { pendiente: 'Pendiente', en_proceso: 'En progreso', listo: 'Completado', entregado: 'Entregado', cancelado: 'Cancelado' };
+const STATUS_DB = { Pendiente: 'pendiente', 'En progreso': 'en_proceso', Completado: 'listo', Entregado: 'entregado', Cancelado: 'cancelado' };
+const toDbStatus = (s) => STATUS_DB[s] || (STATUS_LABEL[s] ? s : 'en_proceso');
+
 export const OrderService = {
     /**
      * Obtiene todos los pedidos registrados en el sistema
@@ -22,7 +27,7 @@ export const OrderService = {
                 if (!error && dbData && dbData.length > 0) {
                     const formattedDb = dbData.map((p) => ({
                         id: String(p.id),
-                        clientId: p.cliente_id ? String(p.cliente_id) : '',
+                        clientId: String(p.cliente_ref || p.cliente_id || ''),
                         clientName: p.cliente_nombre || '',
                         clientEmail: p.cliente_email || '',
                         seamstressId: p.modista_id ? String(p.modista_id) : '',
@@ -30,8 +35,8 @@ export const OrderService = {
                         seamstressPhone: p.modista_telefono || '',
                         item: p.prenda || p.descripcion || 'Prenda a Medida',
                         description: p.descripcion || '',
-                        status: p.estado || 'Pendiente',
-                        progress: typeof p.progreso === 'number' ? p.progreso : (p.estado === 'Completado' || p.estado === 'Entregado' ? 100 : p.estado === 'En progreso' ? 60 : 15),
+                        status: STATUS_LABEL[p.estado] || p.estado || 'Pendiente',
+                        progress: typeof p.progreso === 'number' ? p.progreso : (p.estado === 'listo' || p.estado === 'entregado' ? 100 : p.estado === 'en_proceso' ? 60 : 15),
                         price: p.precio ? `$${Number(p.precio).toLocaleString('es-CO')}` : '$0',
                         amountNumber: parseFloat(p.precio) || 0,
                         startDate: p.created_at ? p.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
@@ -187,19 +192,22 @@ export const OrderService = {
 
             // Sincronizar en Supabase
             try {
-                await supabase.from('pedidos').insert([{
-                    cliente_id: orderData.clientId?.length > 20 ? orderData.clientId : null,
-                    modista_id: orderData.seamstressId?.length > 20 ? orderData.seamstressId : null,
+                // modista_id no se envía: Supabase pone el de la modista con sesión.
+                const isUuid = (v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || ''));
+                const { error } = await supabase.from('pedidos').insert([{
+                    cliente_id: isUuid(orderData.clientId) ? orderData.clientId : null,
+                    cliente_ref: orderData.clientId ? String(orderData.clientId) : null,
                     cliente_nombre: orderData.clientName,
-                    modista_nombre: orderData.seamstressName,
+                    cliente_email: orderData.clientEmail || null,
+                    cliente_telefono: orderData.clientPhone || null,
                     prenda: newOrder.item,
-                    descripcion: newOrder.description,
-                    estado: newOrder.status,
+                    descripcion: newOrder.description || newOrder.item,
+                    estado: toDbStatus(newOrder.status),
                     progreso: newOrder.progress,
-                    precio: parseFloat(orderData.price?.replace(/[^0-9]/g, '')) || 0,
+                    precio: parseFloat(String(orderData.price || '').replace(/[^0-9]/g, '')) || 0,
                     fecha_entrega: orderData.estimatedDelivery || null,
-                    created_at: new Date().toISOString(),
                 }]);
+                if (error) console.log('Supabase order insert note:', error.message);
             } catch (err) {
                 console.log('Supabase order insert note:', err.message);
             }
@@ -248,7 +256,7 @@ export const OrderService = {
             try {
                 if (orderId && !orderId.startsWith('order_')) {
                     await supabase.from('pedidos').update({
-                        estado: updatedOrder.status,
+                        estado: toDbStatus(updatedOrder.status),
                         progreso: updatedOrder.progress,
                     }).eq('id', orderId);
                 }

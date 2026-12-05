@@ -4,7 +4,6 @@ import { Alert } from '../utils/Alert';
 import { Colors } from '../constants/Colors';
 import { PaymentService } from '../services/PaymentService';
 import { ClientService } from '../services/ClientService';
-import { OrderService } from '../services/OrderService';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '../components/Icon';
 
@@ -102,17 +101,12 @@ const AddPaymentScreen = ({ navigation, route }) => {
             if (isEditing) {
                 await PaymentService.updatePayment(paymentToEdit.id, paymentData);
             } else {
-                await PaymentService.addPayment(paymentData);
-
-                await OrderService.addOrder({
-                    clientId: selectedClientId,
-                    clientName,
+                // Un solo registro: el pago también es el pedido que ve la clienta.
+                await PaymentService.addPayment({
+                    ...paymentData,
                     clientEmail: selectedClient?.email || '',
                     clientPhone: selectedClient?.phone || '',
-                    item: note || 'Confección a Medida',
-                    description: `Total: $${totalNum.toLocaleString('es-CO')} | Abono: $${advanceNum.toLocaleString('es-CO')}`,
-                    price: `$${totalNum.toLocaleString('es-CO')}`,
-                    status: pendingNum === 0 ? 'Completado' : 'En progreso',
+                    item: note || 'Confección a medida',
                     progress: pendingNum === 0 ? 100 : advanceNum > 0 ? 50 : 20,
                 });
             }
