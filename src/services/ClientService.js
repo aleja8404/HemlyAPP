@@ -1,204 +1,199 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabaseClient';
 
+// Clientes de la modista.
+// - Libreta (tabla `clientes_taller`): personas que la modista anota. Supabase es la
+//   fuente principal; el teléfono guarda una copia y las que aún no se pudieron
+//   subir (synced: false), que se suben en la siguiente carga.
+// - Clientas con cuenta en Hemly (tabla `clientes`) que tienen pedidos con ella:
+//   solo lectura, se muestran junto a la libreta.
+// El id que usa la app para la libreta es `ref` ("client_..."), así medidas, pagos y
+// pedidos que ya apuntaban a ese id siguen enlazados.
+
 const CLIENTS_KEY = '@hemly_clients';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (v) => UUID.test(String(v || ''));
+
+const readLocal = async () => {
+    try {
+        const raw = await AsyncStorage.getItem(CLIENTS_KEY);
+        return raw ? JSON.parse(raw) : [];
+    } catch {
+        return [];
+    }
+};
+const writeLocal = (list) => AsyncStorage.setItem(CLIENTS_KEY, JSON.stringify(list));
+
+const newRef = () => `client_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+const sortByDate = (list) =>
+    list.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+const blankToNull = (v) => (v == null || String(v).trim() === '' ? null : String(v).trim());
+
+const splitName = (name = '') => {
+    const parts = name.trim().split(/\s+/);
+    return { nombres: parts[0] || '', apellidos: parts.slice(1).join(' ') };
+};
+
+// Cliente de la libreta (app) -> fila de `clientes_taller`.
+const toRow = (c) => ({
+    ref: String(c.id),
+    nombre: (c.name || `${c.nombres || ''} ${c.apellidos || ''}`).trim() || 'Cliente',
+    email: blankToNull(c.email),
+    telefono: blankToNull(c.phone ?? c.telefono),
+    direccion: blankToNull(c.address ?? c.direccion),
+    barrio: blankToNull(c.neighborhood ?? c.barrio),
+    ciudad: blankToNull(c.city ?? c.ciudad),
+    notas: blankToNull(c.notes),
+    updated_at: new Date().toISOString(),
+});
+
+// Fila de `clientes_taller` -> cliente de la app.
+const fromRow = (r) => ({
+    id: r.ref,
+    dbId: r.id,
+    name: r.nombre,
+    ...splitName(r.nombre),
+    email: r.email || '',
+    phone: r.telefono || '',
+    address: r.direccion || '',
+    neighborhood: r.barrio || '',
+    city: r.ciudad || '',
+    notes: r.notas || '',
+    createdAt: r.created_at,
+    synced: true,
+});
+
+// Fila de `clientes` (clienta con cuenta) -> cliente de la app.
+const fromAccount = (c) => ({
+    id: String(c.id),
+    name: `${c.nombres || ''} ${c.apellidos || ''}`.trim() || c.email || 'Cliente',
+    nombres: c.nombres,
+    apellidos: c.apellidos,
+    email: c.email,
+    phone: c.telefono,
+    address: c.direccion_completa,
+    neighborhood: c.barrio,
+    city: c.ciudad,
+    gender: c.genero,
+    birthDate: c.fecha_nacimiento,
+    emergencyContact: {
+        name: c.contacto_emergencia_nombre,
+        phone: c.contacto_emergencia_telefono,
+        relationship: c.contacto_emergencia_parentesco,
+    },
+    createdAt: c.created_at,
+    registered: true,
+    synced: true,
+});
+
+// Sube (o actualiza) un cliente de la libreta. Devuelve la versión de Supabase o null.
+const upload = async (c) => {
+    const { data, error } = await supabase
+        .from('clientes_taller')
+        .upsert([toRow(c)], { onConflict: 'modista_id,ref' })
+        .select()
+        .single();
+    if (error) {
+        console.warn('[Clientes] No se pudo subir:', error.message);
+        return null;
+    }
+    return fromRow(data);
+};
+
+const isBookClient = (c) => !c.registered && !isUuid(c.id);
 
 export const ClientService = {
-    // Obtener todos los clientes (combinando almacenamiento local persistente con Supabase)
     getClients: async () => {
-        try {
-            // 1. Obtener clientes almacenados localmente
-            const rawLocal = await AsyncStorage.getItem(CLIENTS_KEY);
-            let localClients = rawLocal != null ? JSON.parse(rawLocal) : [];
+        const local = await readLocal();
 
-            // 2. Obtener clientes registrados en Supabase
-            try {
-                const { data: dbData, error } = await supabase
-                    .from('clientes')
-                    .select('*')
-                    .order('created_at', { ascending: false });
+        const [book, accounts] = await Promise.all([
+            supabase.from('clientes_taller').select('*').order('created_at', { ascending: false }),
+            supabase.from('clientes').select('*').order('created_at', { ascending: false }),
+        ]);
 
-                if (!error && dbData && dbData.length > 0) {
-                    const formattedDb = dbData.map((c) => ({
-                        id: String(c.id),
-                        name: `${c.nombres || ''} ${c.apellidos || ''}`.trim() || c.email || 'Cliente',
-                        nombres: c.nombres,
-                        apellidos: c.apellidos,
-                        email: c.email,
-                        phone: c.telefono,
-                        address: c.direccion_completa,
-                        neighborhood: c.barrio,
-                        city: c.ciudad,
-                        gender: c.genero,
-                        birthDate: c.fecha_nacimiento,
-                        emergencyContact: {
-                            name: c.contacto_emergencia_nombre,
-                            phone: c.contacto_emergencia_telefono,
-                            relationship: c.contacto_emergencia_parentesco,
-                        },
-                        createdAt: c.created_at,
-                    }));
-
-                    // Fusionar: mantener clientes locales y agregar los de Supabase que no estén repetidos
-                    const mergedMap = new Map();
-
-                    // Prioridad 1: Clientes locales guardados por la modista
-                    localClients.forEach((client) => {
-                        const key = (client.email || client.phone || client.name || client.id || '').toLowerCase().trim();
-                        if (key) mergedMap.set(key, client);
-                        else mergedMap.set(client.id, client);
-                    });
-
-                    // Prioridad 2: Clientes de la base de datos
-                    formattedDb.forEach((dbClient) => {
-                        const key = (dbClient.email || dbClient.phone || dbClient.name || dbClient.id || '').toLowerCase().trim();
-                        if (!mergedMap.has(key)) {
-                            mergedMap.set(key, dbClient);
-                        }
-                    });
-
-                    const finalMerged = Array.from(mergedMap.values()).sort(
-                        (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
-                    );
-
-                    await AsyncStorage.setItem(CLIENTS_KEY, JSON.stringify(finalMerged));
-                    return finalMerged;
-                }
-            } catch (supaErr) {
-                console.warn('[Supabase getClients error]:', supaErr.message);
-            }
-
-            return localClients;
-        } catch (e) {
-            console.error('Error in getClients:', e);
-            const fallback = await AsyncStorage.getItem(CLIENTS_KEY);
-            return fallback ? JSON.parse(fallback) : [];
+        if (book.error) {
+            console.warn('[Clientes] Sin conexión con Supabase, uso la copia local:', book.error.message);
+            return sortByDate(local);
         }
+
+        const remote = (book.data || []).map(fromRow);
+
+        // Clientes anotados solo en el teléfono (sin conexión o de versiones
+        // anteriores de la app): se suben ahora.
+        const pending = local.filter(
+            (c) => isBookClient(c) && !c.synced && !remote.some((r) => r.id === c.id)
+        );
+        const stillPending = [];
+        for (const c of pending) {
+            const uploaded = await upload(c);
+            if (uploaded) remote.push(uploaded);
+            else stillPending.push(c);
+        }
+
+        // Clientas con cuenta que no estén ya en la libreta.
+        const inBook = new Set(
+            [...remote, ...stillPending]
+                .flatMap((c) => [c.email?.toLowerCase().trim(), c.phone?.trim()])
+                .filter(Boolean)
+        );
+        const registered = accounts.error
+            ? []
+            : (accounts.data || [])
+                  .map(fromAccount)
+                  .filter((c) => !inBook.has(c.email?.toLowerCase().trim()) && !inBook.has(c.phone?.trim()));
+
+        const merged = sortByDate([...stillPending, ...remote, ...registered]);
+        await writeLocal(merged);
+        return merged;
     },
 
-    // Agregar un nuevo cliente guardándolo inmediatamente
     addClient: async (client) => {
-        try {
-            const rawName = (client.name || '').trim();
-            const splitted = rawName.split(' ');
-            const nombres = client.nombres || splitted[0] || rawName;
-            const apellidos = client.apellidos || splitted.slice(1).join(' ') || '';
+        const name = (client.name || `${client.nombres || ''} ${client.apellidos || ''}`).trim();
+        const draft = {
+            ...client,
+            id: newRef(),
+            name,
+            ...splitName(name),
+            email: client.email || '',
+            phone: client.phone || client.telefono || '',
+            address: client.address || client.direccion || '',
+            neighborhood: client.neighborhood || client.barrio || '',
+            city: client.city || client.ciudad || '',
+            notes: client.notes || '',
+            createdAt: new Date().toISOString(),
+            synced: false,
+        };
 
-            const localId = 'client_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
-            const nowIso = new Date().toISOString();
-
-            const newClient = {
-                id: localId,
-                name: rawName || `${nombres} ${apellidos}`.trim(),
-                nombres,
-                apellidos,
-                email: client.email || '',
-                phone: client.phone || client.telefono || '',
-                address: client.address || client.direccion || '',
-                notes: client.notes || '',
-                neighborhood: client.neighborhood || client.barrio || '',
-                city: client.city || client.ciudad || 'Bogotá',
-                createdAt: nowIso,
-                ...client,
-            };
-
-            // 1. Guardar localmente de inmediato para que NUNCA se pierda
-            const rawLocal = await AsyncStorage.getItem(CLIENTS_KEY);
-            const currentList = rawLocal ? JSON.parse(rawLocal) : [];
-            const updatedList = [newClient, ...currentList.filter((c) => c.id !== newClient.id)];
-            await AsyncStorage.setItem(CLIENTS_KEY, JSON.stringify(updatedList));
-
-            // 2. Intentar registrar en Supabase
-            try {
-                const uniqueEmail = client.email
-                    ? client.email.trim().toLowerCase()
-                    : `${nombres.toLowerCase().replace(/[^a-z0-9]/g, '')}_${Date.now()}@hemly.app`;
-
-                const dbRecord = {
-                    nombres,
-                    apellidos,
-                    email: uniqueEmail,
-                    telefono: client.phone || client.telefono || '',
-                    direccion_completa: client.address || client.direccion || '',
-                    barrio: client.neighborhood || client.barrio || '',
-                    ciudad: client.city || client.ciudad || 'Bogotá',
-                    created_at: nowIso,
-                };
-
-                const { data, error } = await supabase
-                    .from('clientes')
-                    .insert([dbRecord])
-                    .select();
-
-                if (!error && data && data.length > 0) {
-                    console.log('[Supabase clientes insert OK]:', data[0].id);
-                } else if (error) {
-                    console.warn('[Supabase clientes insert notice]:', error.message);
-                }
-            } catch (err) {
-                console.warn('[Supabase insert catch]:', err.message);
-            }
-
-            return newClient;
-        } catch (e) {
-            console.error('Error al agregar cliente:', e);
-            throw e;
-        }
+        const saved = (await upload(draft)) || draft;
+        const local = await readLocal();
+        await writeLocal(sortByDate([saved, ...local.filter((c) => c.id !== draft.id)]));
+        return saved;
     },
 
-    // Actualizar cliente
     updateClient: async (client) => {
-        try {
-            const rawLocal = await AsyncStorage.getItem(CLIENTS_KEY);
-            let currentList = rawLocal ? JSON.parse(rawLocal) : [];
+        const local = await readLocal();
+        const current = local.find((c) => c.id === client.id) || {};
+        const next = { ...current, ...client };
 
-            const updatedList = currentList.map((c) =>
-                c.id === client.id ? { ...c, ...client } : c
-            );
-            await AsyncStorage.setItem(CLIENTS_KEY, JSON.stringify(updatedList));
-
-            try {
-                if (client.id && !client.id.startsWith('client_')) {
-                    await supabase
-                        .from('clientes')
-                        .update({
-                            telefono: client.phone || client.telefono,
-                            direccion_completa: client.address || client.direccion,
-                        })
-                        .eq('id', client.id);
-                }
-            } catch (e) {
-                console.warn('[Supabase updateClient warn]:', e.message);
-            }
-
-            return client;
-        } catch (e) {
-            console.error('Error actualizando cliente:', e);
-            throw e;
+        let saved = next;
+        if (isBookClient(next)) {
+            saved = (await upload(next)) || { ...next, synced: false };
         }
+        await writeLocal(local.map((c) => (c.id === client.id ? saved : c)));
+        return saved;
     },
 
-    // Eliminar cliente
     deleteClient: async (id) => {
-        try {
-            const rawLocal = await AsyncStorage.getItem(CLIENTS_KEY);
-            let currentList = rawLocal ? JSON.parse(rawLocal) : [];
-            const updatedList = currentList.filter((c) => c.id !== id);
-            await AsyncStorage.setItem(CLIENTS_KEY, JSON.stringify(updatedList));
-
-            try {
-                if (id && !id.startsWith('client_')) {
-                    await supabase
-                        .from('clientes')
-                        .delete()
-                        .eq('id', id);
-                }
-            } catch (e) {
-                console.warn('[Supabase deleteClient warn]:', e.message);
+        if (!isUuid(id)) {
+            const { error } = await supabase.from('clientes_taller').delete().eq('ref', String(id));
+            if (error) {
+                console.warn('[Clientes] No se pudo eliminar:', error.message);
+                throw new Error('No se pudo eliminar el cliente.');
             }
-        } catch (e) {
-            console.error('Error eliminando cliente:', e);
-            throw e;
         }
+        // Una clienta con cuenta solo se quita de esta lista; vuelve a aparecer
+        // mientras tenga pedidos con la modista.
+        const local = await readLocal();
+        await writeLocal(local.filter((c) => c.id !== id));
     },
 };

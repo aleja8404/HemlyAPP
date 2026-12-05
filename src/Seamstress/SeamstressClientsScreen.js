@@ -119,7 +119,11 @@ const SeamstressClientsScreen = ({ navigation }) => {
                     style: 'destructive',
                     onPress: async () => {
                         setDetailModalVisible(false);
-                        await ClientService.deleteClient(client.id);
+                        try {
+                            await ClientService.deleteClient(client.id);
+                        } catch {
+                            Alert.alert('No se pudo eliminar', 'Revisa tu conexión e intenta de nuevo.');
+                        }
                         loadClients();
                     },
                 },
